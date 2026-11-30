@@ -164,7 +164,6 @@ struct PageViewport<Content: View>: NSViewRepresentable {
                 width: max(0, bounds.width - leading - edge - trailing), height: max(0, bounds.height - 2 * edge))
             let presentation = surface.layer?.presentation()
 
-
             let previous = presentation?.frame ?? (moving ? motionSource : surface.frame)
             let previousRadius = presentation?.cornerRadius ?? surface.layer?.cornerRadius ?? radius
             let animate =
@@ -203,14 +202,13 @@ struct PageViewport<Content: View>: NSViewRepresentable {
             }
             animateLayer(surface.layer, key: "cornerRadius", from: previousRadius, to: radius)
             let needsFreshCover = !resizeSnapshotVisible || snapshotState.opacity < 0.999
-            if !needsFreshCover {
-                animateSnapshot(from: snapshotState)
-            } else {
-                animateBlur(on: contentSurface, from: liveBlur)
-                let cleanup = DispatchWorkItem { [weak self] in self?.clearLiveBlur() }
-                liveBlurEnd = cleanup
-                DispatchQueue.main.asyncAfter(deadline: .now() + SidebarMotion.duration + 0.12, execute: cleanup)
-            }
+
+            animateBlur(on: contentSurface, from: liveBlur)
+            let cleanup = DispatchWorkItem { [weak self] in self?.clearLiveBlur() }
+            liveBlurEnd = cleanup
+            DispatchQueue.main.asyncAfter(
+                deadline: .now() + SidebarMotion.duration + SidebarMotion.snapshotFade, execute: cleanup)
+            if !needsFreshCover { animateSnapshot(from: snapshotState) }
             CATransaction.commit()
 
             CATransaction.flush()
@@ -218,12 +216,9 @@ struct PageViewport<Content: View>: NSViewRepresentable {
                 guard let self else { return }
                 self.contentLayout = nil
 
-
-
                 if !self.transitionCapture { self.layoutLiveContent() }
             }
             contentLayout = layout
-
 
             DispatchQueue.main.asyncAfter(deadline: .now() + SidebarMotion.duration - 0.06, execute: layout)
             if needsFreshCover {
@@ -271,7 +266,6 @@ struct PageViewport<Content: View>: NSViewRepresentable {
             CATransaction.setDisableActions(true)
             surface.frame = frame
             surface.layer?.cornerRadius = radius
-
 
             let contentFrame = surface.bounds
             let contentSize = contentSurface.bounds.size
@@ -348,7 +342,9 @@ struct PageViewport<Content: View>: NSViewRepresentable {
         }
 
         private func scheduleNativeCapture() {
-            guard !moving, !transitionCapture, !waitingForSnapshot, resizeTransition, !reduceMotion, window?.isVisible == true else {
+            guard !moving, !transitionCapture, !waitingForSnapshot, resizeTransition, !reduceMotion,
+                window?.isVisible == true
+            else {
                 return
             }
             if cachedNativeSnapshot?.size == contentSurface.bounds.size, cachedPageURLs == webViews().map(\.url) {
@@ -383,7 +379,6 @@ struct PageViewport<Content: View>: NSViewRepresentable {
             showSnapshot(image)
         }
         private func captureIdleSnapshot(forTransition: Bool = false) {
-
 
             observePages()
             nativeCapture?.cancel()
@@ -435,7 +430,9 @@ struct PageViewport<Content: View>: NSViewRepresentable {
                     pending -= 1
                     guard pending == 0 else { return }
                     self.waitingForSnapshot = false
-                    guard (forTransition || !self.moving), self.contentSurface.bounds == sourceBounds, images.count == pages.count else {
+                    guard (forTransition || !self.moving), self.contentSurface.bounds == sourceBounds,
+                        images.count == pages.count
+                    else {
                         return
                     }
                     guard self.webViews().map(\.url) == urls else { return }
@@ -464,6 +461,17 @@ struct PageViewport<Content: View>: NSViewRepresentable {
         }
         private func adoptTransitionSnapshot(_ image: NSImage) {
             guard transitionCapture else { return }
+            if CACurrentMediaTime() - motionStarted >= SidebarMotion.duration {
+
+                transitionCapture = false
+                snapshotAdoption?.cancel()
+                snapshotAdoption = nil
+                contentLayout?.cancel()
+                contentLayout = nil
+                layoutLiveContent()
+                scheduleNativeCapture()
+                return
+            }
             if resizeSnapshotVisible {
 
                 let adoption = DispatchWorkItem { [weak self] in self?.adoptTransitionSnapshot(image) }
@@ -486,7 +494,6 @@ struct PageViewport<Content: View>: NSViewRepresentable {
             let layout = DispatchWorkItem { [weak self] in
                 guard let self else { return }
                 self.contentLayout = nil
-                self.clearLiveBlur()
                 self.layoutLiveContent()
             }
             contentLayout = layout
@@ -504,14 +511,16 @@ struct PageViewport<Content: View>: NSViewRepresentable {
         private func snapshotPresentation() -> (opacity: Float, blur: Double) {
             guard let layer = resizeSnapshot.layer else { return (1, 0) }
             let visible = layer.presentation()
-            let opacity = layer.animation(forKey: "sidebarSnapshotFade") == nil
+            let opacity =
+                layer.animation(forKey: "sidebarSnapshotFade") == nil
                 ? layer.opacity : (visible?.opacity ?? layer.opacity)
             return (opacity, blurPresentation(resizeSnapshot))
         }
         private func blurPresentation(_ view: NSView) -> Double {
-            (view.layer?.presentation()?.value(forKeyPath: "filters.sidebarResize.inputRadius") as? NSNumber)?.doubleValue ?? 0
+            (view.layer?.presentation()?.value(forKeyPath: "filters.sidebarResize.inputRadius") as? NSNumber)?
+                .doubleValue ?? 0
         }
-        private func animateBlur(on view: NSView, from radius: Double) {
+        private func animateBlur(on view: NSView, from radius: Double, outgoing: Bool = false) {
             guard !reduceTransparency, let layer = view.layer else { return }
             if view.contentFilters.isEmpty, let filter = CIFilter(name: "CIGaussianBlur") {
                 filter.name = "sidebarResize"
@@ -520,9 +529,16 @@ struct PageViewport<Content: View>: NSViewRepresentable {
                 view.contentFilters = [filter]
             }
             let blur = CAKeyframeAnimation(keyPath: "filters.sidebarResize.inputRadius")
-            blur.values = [radius, 3, 3, 0]
-            blur.keyTimes = [0, 0.2, 0.7, 1]
-            blur.duration = SidebarMotion.duration + 0.12
+            let total = SidebarMotion.duration + SidebarMotion.snapshotFade
+            let elapsed = max(0, CACurrentMediaTime() - motionStarted)
+            let remaining = max(SidebarMotion.snapshotFade, total - elapsed)
+            let peakTime = min(0.2, max(0, SidebarMotion.duration - elapsed) / remaining)
+            blur.values = [radius, 3, 3, outgoing ? 3 : 0]
+            blur.keyTimes = [
+                0, NSNumber(value: peakTime),
+                NSNumber(value: max(peakTime, 1 - SidebarMotion.snapshotFade / remaining)), 1,
+            ]
+            blur.duration = remaining
             layer.add(blur, forKey: "sidebarResizeBlur")
         }
         private func clearLiveBlur() {
@@ -537,20 +553,26 @@ struct PageViewport<Content: View>: NSViewRepresentable {
             guard let layer = resizeSnapshot.layer else { return }
             layer.removeAnimation(forKey: "sidebarSnapshotFade")
             layer.opacity = 1
-            animateBlur(on: resizeSnapshot, from: state.blur)
+            animateBlur(on: resizeSnapshot, from: state.blur, outgoing: true)
 
-
+            let elapsed = max(0, CACurrentMediaTime() - motionStarted)
+            let remaining = max(
+                SidebarMotion.snapshotFade, SidebarMotion.duration + SidebarMotion.snapshotFade - elapsed)
+            let hold = max(0, remaining - SidebarMotion.snapshotFade) / remaining
             let fade = CAKeyframeAnimation(keyPath: "opacity")
-            let total = SidebarMotion.duration + 0.12
             fade.values = [state.opacity, 1, 1, 0]
-            fade.keyTimes = [0, NSNumber(value: 0.06 / total), NSNumber(value: SidebarMotion.duration / total), 1]
-            fade.duration = total
+            fade.keyTimes = [0, NSNumber(value: min(hold, 0.04 / remaining)), NSNumber(value: hold), 1]
+            fade.timingFunctions = [
+                CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .linear),
+                CAMediaTimingFunction(name: .easeInEaseOut),
+            ]
+            fade.duration = remaining
             fade.fillMode = .forwards
             fade.isRemovedOnCompletion = false
             layer.add(fade, forKey: "sidebarSnapshotFade")
             let cleanup = DispatchWorkItem { [weak self] in self?.clearSnapshot() }
             snapshotFade = cleanup
-            DispatchQueue.main.asyncAfter(deadline: .now() + SidebarMotion.duration + 0.12, execute: cleanup)
+            DispatchQueue.main.asyncAfter(deadline: .now() + remaining, execute: cleanup)
         }
         private func clearSnapshot() {
             snapshotFade?.cancel()

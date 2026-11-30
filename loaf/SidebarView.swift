@@ -44,6 +44,8 @@ struct SidebarView: View {
     @State private var draggedExtensionID: UUID?
     @State private var extensionOrder: [UUID] = []
     @State private var extensionOverflow = false
+    @State private var extensionOverflowProgress: CGFloat = 0
+    @State private var extensionOverflowTask: Task<Void, Never>?
     @State private var drop: TabDropPosition?
     @State private var profileMotionID: UUID?
     @State private var profileMotionOffset: CGFloat = 0
@@ -132,7 +134,10 @@ struct SidebarView: View {
             trayProgress = 0
             extensionOrder = []
             draggedExtensionID = nil
+            extensionOverflowTask?.cancel()
+            extensionOverflowTask = nil
             extensionOverflow = false
+            extensionOverflowProgress = 0
         }
         .task(id: store.profileTransitionID) {
             guard store.profileTransitionOrigin != nil else { return }
@@ -154,14 +159,24 @@ struct SidebarView: View {
             guard !Task.isCancelled, store.profileTransitionID == token else { return }
             store.profileTransitionOrigin = nil
         }
-        .onAppear { extensionProgress = store.extensionsVisible ? 1 : 0 }
+        .onAppear {
+            extensionProgress = store.extensionsVisible ? 1 : 0
+            extensionOverflowProgress = extensionOverflow ? 1 : 0
+        }
         .onChange(of: store.extensionsVisible) { _, open in animateExtensions(open) }
+        .onChange(of: reduceMotion) { _, reduced in
+            guard reduced else { return }
+            extensionOverflowTask?.cancel()
+            extensionOverflowTask = nil
+            extensionOverflowProgress = extensionOverflow ? 1 : 0
+        }
         .onChange(of: store.trayToggleID) { _, _ in
             setTray(trayProgress > 0.5 ? nil : traySection ?? .downloads)
         }
         .onDisappear {
             cancelRebound()
             extensionTask?.cancel()
+            extensionOverflowTask?.cancel()
         }
         .onChange(of: store.draggedTabID) { _, value in if value == nil { drop = nil } }
         .onChange(of: store.draggedFolderID) { _, value in if value == nil { drop = nil } }
@@ -224,7 +239,8 @@ struct SidebarView: View {
     }
     private func previewScheme(_ profile: Profile) -> ColorScheme {
         let base = LoafAppearance.shared.colorScheme(for: appearance, privateMode: profile.privateMode)
-        return profile.interfaceScheme(fallback: ProfileColor.surfaceScheme(
+        return profile.interfaceScheme(
+            fallback: ProfileColor.surfaceScheme(
                 profileTint(profile),
                 strength: profile.personalization?.tintStrength ?? 0.06, dark: base == .dark))
     }
@@ -252,7 +268,6 @@ struct SidebarView: View {
         }.frame(height: 28).background(
             Color.white.opacity(scheme == .dark ? 0.08 : 0.18), in: RoundedRectangle(cornerRadius: 8)
         )
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.06)))
         .contextMenu {
             Button("copy url") { store.copyCurrentAddress() }
             Button("add or remove favorite") { store.favoriteCurrent() }
@@ -330,6 +345,32 @@ struct SidebarView: View {
             }
         }
     }
+    private func toggleExtensionOverflow() {
+        extensionOverflowTask?.cancel()
+        extensionOverflow.toggle()
+        let start = extensionOverflowProgress
+        let target: CGFloat = extensionOverflow ? 1 : 0
+        guard !reduceMotion else {
+            extensionOverflowProgress = target
+            return
+        }
+
+        extensionOverflowTask = Task { @MainActor in
+            let began = ProcessInfo.processInfo.systemUptime
+            let duration = 0.24 * max(0.4, abs(target - start))
+            while !Task.isCancelled {
+                let t = min(1, (ProcessInfo.processInfo.systemUptime - began) / duration)
+                var transaction = Transaction(animation: nil)
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    extensionOverflowProgress = start + (target - start) * CGFloat(t * t * (3 - 2 * t))
+                }
+                if t == 1 { break }
+                do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
+            }
+            extensionOverflowTask = nil
+        }
+    }
     private func setTray(_ section: TraySection?, velocity: CGFloat = 0) {
         cancelRebound()
         if let section { traySection = section }
@@ -385,9 +426,6 @@ struct SidebarView: View {
             )
             .opacity(min(1, max(0, trayProgress)))
         }
-        .overlay(
-            RoundedRectangle(cornerRadius: trayRadius).strokeBorder(Color.primary.opacity(0.05 * max(0, trayProgress)))
-        )
         .clipShape(RoundedRectangle(cornerRadius: trayRadius))
         .background(TrayGestureAnchor(store: store))
         .background(
@@ -420,33 +458,50 @@ struct SidebarView: View {
     private func extensionStripHeight(layout: ExtensionStripLayout) -> CGFloat {
         let overflow = max(0, orderedExtensions.count - layout.pinnedCapacity)
         return 36 + (overflow > 0 ? 18 : 0)
-            + (extensionOverflow && overflow > 0 ? CGFloat(layout.overflowRows(for: overflow)) * 32 + 8 : 0)
+            + (overflow > 0 ? (CGFloat(layout.overflowRows(for: overflow)) * 32 + 8) * extensionOverflowProgress : 0)
     }
     private func extensionStrip(layout: ExtensionStripLayout) -> some View {
         let enabled = orderedExtensions
         let pinned = Array(enabled.prefix(layout.pinnedCapacity))
         let overflow = Array(enabled.dropFirst(layout.pinnedCapacity))
-        return VStack(spacing: 4) {
-            if extensionOverflow, !overflow.isEmpty {
-                ScrollView {
-                    LazyVGrid(
-                        columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: layout.overflowColumns),
-                        spacing: 4
-                    ) {
-                        ForEach(overflow) { extensionButton($0) }
-                    }.padding(4)
-                }.scrollIndicators(.hidden).frame(height: CGFloat(layout.overflowRows(for: overflow.count)) * 32 + 4)
-            }
+        return VStack(spacing: 0) {
             if !overflow.isEmpty {
+                Group {
+                    if extensionOverflow || extensionOverflowProgress > 0 {
+                        ScrollView {
+                            LazyVGrid(
+                                columns: Array(
+                                    repeating: GridItem(.flexible(), spacing: 2), count: layout.overflowColumns),
+                                spacing: 4
+                            ) {
+                                ForEach(overflow) { extensionButton($0) }
+                            }.padding(4)
+                        }.scrollIndicators(.hidden)
+                            .frame(height: CGFloat(layout.overflowRows(for: overflow.count)) * 32 + 4)
+                            .padding(.bottom, 4)
+                            .opacity(extensionOverflowProgress)
+                            .transition(.identity)
+                    }
+                }
+                .frame(
+                    height: (CGFloat(layout.overflowRows(for: overflow.count)) * 32 + 8)
+                        * extensionOverflowProgress,
+                    alignment: .bottom
+                )
+                .clipped()
+                .allowsHitTesting(extensionOverflow && extensionOverflowProgress > 0.95)
+                .accessibilityHidden(!extensionOverflow)
                 Button {
-                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.2)) { extensionOverflow.toggle() }
+                    toggleExtensionOverflow()
                 } label: {
-                    GolzheimIcon(icon: extensionOverflow ? .disclosureDown : .disclosureUp, size: 12)
+                    GolzheimIcon(icon: .disclosureUp, size: 12)
+                        .rotationEffect(.degrees(180 * extensionOverflowProgress))
                         .frame(maxWidth: .infinity).frame(height: 14)
                 }.buttonStyle(LoafButtonStyle()).help(
                     extensionOverflow ? "hide other extensions" : "show other extensions"
                 )
                 .accessibilityLabel(extensionOverflow ? "hide other extensions" : "show other extensions")
+                .padding(.bottom, 4)
             }
             HStack(spacing: 0) {
                 if enabled.isEmpty {

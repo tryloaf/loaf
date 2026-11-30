@@ -41,7 +41,8 @@ struct Suggestion: Identifiable, Equatable {
     var visibleTitle: String { defaultSearchQuery ?? (title.isEmpty ? BrowserAddress.suggestionLabel(siteURL) : title) }
     var fieldText: String {
         if savedSplitID != nil { return title }
-        return defaultSearchQuery ?? (kind == .search ? title : kind == .page ? destination : BrowserAddress.display(siteURL))
+        return defaultSearchQuery
+            ?? (kind == .search ? title : kind == .page ? destination : BrowserAddress.display(siteURL))
     }
     var visibleDetail: String {
         guard defaultSearchQuery != nil else { return BrowserAddress.visible(detail) }
@@ -228,7 +229,6 @@ nonisolated enum HistorySuggestionWork {
         emptyQuery: Bool, now: Date, limit: Int = 128
     ) -> [HistorySuggestionMatch] {
         guard !rows.isEmpty, limit > 0 else { return [] }
-
 
         typealias Candidate = (match: HistorySuggestionMatch, id: String, slot: Int)
         var best: [Candidate] = []
@@ -461,7 +461,9 @@ nonisolated enum HistorySuggestionWork {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let input = WonderbarInput(query)
         if input.isLocal {
-            if case .scoped(_, let text) = input { prepareSemanticQuery(text, input: query, store: store, token: token) }
+            if case .scoped(_, let text) = input {
+                prepareSemanticQuery(text, input: query, store: store, token: token)
+            }
             updateLocal(input, store: store, token: token, semanticRefresh: semanticRefresh)
             return
         }
@@ -551,9 +553,10 @@ nonisolated enum HistorySuggestionWork {
             if page == .ask && store.preferences.aiFeaturesEnabled == false { continue }
             if let score = score(page.title, page.address) {
                 let suggestion = Suggestion(
-                        id: "page-" + page.rawValue, title: page.title, detail: page.address, icon: page.icon,
-                        destination: page.address, kind: .page)
-                let pageScore = needle.isEmpty
+                    id: "page-" + page.rawValue, title: page.title, detail: page.address, icon: page.icon,
+                    destination: page.address, kind: .page)
+                let pageScore =
+                    needle.isEmpty
                     ? (page == .history ? 10.0 : page == .downloads ? 9.0 : -20.0)
                     : score + (needle.hasPrefix("loaf:") ? 40 : 0)
                 consider(suggestion, score: pageScore)
@@ -847,13 +850,15 @@ nonisolated enum HistorySuggestionWork {
     }
     private func prepareSemanticQuery(_ text: String, input: String, store: BrowserStore, token: UUID) {
         guard semanticQuery?.text != text, text.count <= 200,
-            LocalPageSearch.requiresSemanticExpansion(text) else { return }
+            LocalPageSearch.requiresSemanticExpansion(text)
+        else { return }
         let worker = semanticWorker
         let profile = store.selectedProfileID
         semanticTask = Task { [weak self, weak store] in
             let query = await worker.query(text)
             guard !Task.isCancelled, let self, let store, self.generation == token,
-                store.selectedProfileID == profile, self.previousQuery == input else { return }
+                store.selectedProfileID == profile, self.previousQuery == input
+            else { return }
             self.semanticQuery = (text, query)
             guard query.terms != LocalPageSearch.Query(text).terms else { return }
             self.update(input, store: store, semanticRefresh: true)
@@ -885,7 +890,8 @@ nonisolated enum HistorySuggestionWork {
         case .scoped(.history, let text):
             prepareHistory(for: store)
             guard preparedProfileID == store.selectedProfileID, preparedHistoryGeneration == historyGeneration else {
-                publish([]); return
+                publish([])
+                return
             }
             let rows = preparedHistory
             let counts = addressVisits
@@ -1061,21 +1067,26 @@ nonisolated enum HistorySuggestionWork {
             }.sorted { $0.1 == $1.1 ? $0.0.id < $1.0.id : $0.1 > $1.1 }
         }
 
-
-
         func destinationPriority(_ suggestion: Suggestion) -> Int {
             if matchesAddress(suggestion) { return 2 }
             guard !needle.isEmpty, suggestion.defaultSearchQuery == nil else { return 0 }
             let typedAddress = addressKey(literal)
             if !literal.contains(where: { $0.isWhitespace }), typedAddress.contains(where: { "/?#".contains($0) }),
-                !addressKey(suggestion.destination).hasPrefix(typedAddress) { return 0 }
+                !addressKey(suggestion.destination).hasPrefix(typedAddress)
+            {
+                return 0
+            }
             if [.tab, .history, .favorite].contains(suggestion.kind) { return 1 }
             if suggestion.kind == .site, suggestion.id.hasPrefix("site-"),
-                suggestion.title.localizedStandardContains(literal) { return 1 }
+                suggestion.title.localizedStandardContains(literal)
+            {
+                return 1
+            }
             return 0
         }
         sorted = sorted.sorted {
-            let lhs = destinationPriority($0.0), rhs = destinationPriority($1.0)
+            let lhs = destinationPriority($0.0)
+            let rhs = destinationPriority($1.0)
             if lhs != rhs { return lhs > rhs }
             return $0.1 == $1.1 ? $0.0.id < $1.0.id : $0.1 > $1.1
         }
@@ -1281,7 +1292,8 @@ nonisolated enum HistorySuggestionWork {
                 ? prefix + suggestion.title.dropFirst(prefix.count) : nil
         }
         guard suggestion.savedSplitID == nil, !prefix.contains(" "),
-            let url = BrowserAddress.resolve(suggestion.destination) else { return nil }
+            let url = BrowserAddress.resolve(suggestion.destination)
+        else { return nil }
         let candidates = [
             url.absoluteString, BrowserAddress.display(url),
             BrowserAddress.display(url).replacingOccurrences(of: "www.", with: ""),
@@ -1445,8 +1457,9 @@ struct OmnibarView: View {
         let current = engine.represents(query, profile: profileID)
         let displayed = engine.belongs(to: profileID) ? engine.suggestions : []
         let emptyText = engine.localEmptyMessage(for: query, store: store)
-        let rowsHeight = OmnibarMetrics.suggestionsHeight(
-            count: emptyText == nil ? displayed.count : 1, maximum: suggestionHeight)
+        let rowCount = emptyText == nil ? displayed.count : 1
+        let fullRowsHeight = OmnibarMetrics.suggestionsHeight(count: rowCount, maximum: .infinity)
+        let rowsHeight = OmnibarMetrics.suggestionsHeight(count: rowCount, maximum: suggestionHeight)
         let selectedAction = engine.action(query: query, profile: profileID)
         return VStack(spacing: 0) {
             HStack(spacing: 8) {
@@ -1490,7 +1503,10 @@ struct OmnibarView: View {
                     },
                     focusSnapshot: {
                         guard ownsSession(focusID, profile: profileID) else { return nil }
-                        return (store.omnibarQuery, !store.omnibarBufferedInput && !WonderbarInput(store.omnibarQuery).isLocal)
+                        return (
+                            store.omnibarQuery,
+                            !store.omnibarBufferedInput && !WonderbarInput(store.omnibarQuery).isLocal
+                        )
                     }, fadesOverflow: true, reduceMotion: reduceMotion, monochromeSelection: store.profile.privateMode
                 ).id(focusID).frame(minWidth: 0, maxWidth: .infinity, alignment: .leading).frame(height: 24)
                 Button {
@@ -1565,7 +1581,7 @@ struct OmnibarView: View {
                 }.padding(8).frame(
                     height: rowsHeight, alignment: .top
                 ).clipped()
-                    .modifier(OmnibarBottomFade(height: 12))
+                    .modifier(OmnibarBottomFade(height: fullRowsHeight > rowsHeight ? 12 : 0))
                     .allowsHitTesting(current)
                     .transition(.opacity)
             }
@@ -1585,11 +1601,14 @@ struct OmnibarView: View {
                     Text((store.preferences.alternateSearch ?? SearchRedirect()).shortcut.rawValue)
                     Text((store.preferences.alternateSearch ?? SearchRedirect()).title)
                 }
-            }.font(.system(size: 10)).lineLimit(1).foregroundStyle(.secondary).padding(.horizontal, 16).padding(
-                .vertical, 8)
+            }.font(.system(size: 10)).lineLimit(1).foregroundStyle(.secondary).padding(.horizontal, 16)
+                .frame(height: 30)
 
         }.frame(width: width, alignment: .top)
-            .modifier(OmnibarPanelHeight(height: 56 + 30 + (displayed.isEmpty && emptyText == nil ? 0 : 1 + rowsHeight)))
+            .fixedSize(horizontal: false, vertical: true)
+            .modifier(
+                OmnibarPanelHeight(height: 56 + 30 + (displayed.isEmpty && emptyText == nil ? 0 : 1 + rowsHeight))
+            )
             .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: rowsHeight)
             .background {
                 ProfileWindowSurface(
@@ -1604,7 +1623,7 @@ struct OmnibarView: View {
                 ).allowsHitTesting(false)
             }
             .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.primary.opacity(0.08)))
-            .modifier(OmnibarBottomFade(height: 10))
+            .clipShape(RoundedRectangle(cornerRadius: 16))
             .shadow(color: .black.opacity(0.14), radius: 20, y: 8)
             .onAppear {
                 pointerMovedSinceTyping = false

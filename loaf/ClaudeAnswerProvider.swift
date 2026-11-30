@@ -109,6 +109,7 @@ nonisolated struct ClaudeStream {
             }
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
             let (bytes, response) = try await account.session.bytes(for: request)
+            defer { bytes.task.cancel() }
             guard let http = response as? HTTPURLResponse else { throw ChatGPTFailure.interrupted }
             guard (200..<300).contains(http.statusCode) else { throw failure(status: http.statusCode) }
             guard http.value(forHTTPHeaderField: "Content-Type")?.lowercased().contains("text/event-stream") == true
@@ -116,17 +117,21 @@ nonisolated struct ClaudeStream {
             var stream = ClaudeStream()
             var totalBytes = 0
             var last = Date.distantPast
-            for try await line in bytes.lines {
-                try Task.checkCancellation()
-                totalBytes += line.utf8.count
-                guard totalBytes <= 2_000_000 else { throw ChatGPTFailure.interrupted }
-                guard line.hasPrefix("data:") else { continue }
-                try stream.receive(Data(line.dropFirst(5).trimmingCharacters(in: .whitespaces).utf8))
-                if Date().timeIntervalSince(last) >= 0.05, !stream.text.isEmpty {
-                    update((accumulated.isEmpty ? "" : accumulated + "\n\n") + stream.text)
-                    last = Date()
+            try await withTaskCancellationHandler {
+                for try await line in bytes.lines {
+                    try Task.checkCancellation()
+                    totalBytes += line.utf8.count
+                    guard totalBytes <= 2_000_000 else { throw ChatGPTFailure.interrupted }
+                    guard line.hasPrefix("data:") else { continue }
+                    try stream.receive(Data(line.dropFirst(5).trimmingCharacters(in: .whitespaces).utf8))
+                    if Date().timeIntervalSince(last) >= 0.05, !stream.text.isEmpty {
+                        update((accumulated.isEmpty ? "" : accumulated + "\n\n") + stream.text)
+                        last = Date()
+                    }
+                    if stream.stopped { break }
                 }
-                if stream.stopped { break }
+            } onCancel: {
+                bytes.task.cancel()
             }
             try stream.validateCompletion()
             accumulated += (accumulated.isEmpty || stream.text.isEmpty ? "" : "\n\n") + stream.text

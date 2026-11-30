@@ -352,6 +352,7 @@ nonisolated struct BrowserPreferences: Codable, Sendable {
     var alternateSearch: SearchRedirect?
     var developerMenu: Bool?
     var capitalizeMenus: Bool?
+    var searchableContextMenus: Bool?
     var newTabsAtTop: Bool?
     var downloadCacheDays: Int?
     var inspectorMode: InspectorMode?
@@ -374,6 +375,11 @@ nonisolated struct BrowserPreferences: Codable, Sendable {
     var searchEngine: SearchEngine?
     var customSearchTemplate: String?
     var suggestionProvider: SuggestionProvider?
+    var defaultAIProvider: AIProvider?
+    var defaultAIModelID: String?
+    var defaultAIReasoningEffort: String?
+    var quickSearchReasoningEffort: String?
+    var sideChatReasoningEffort: String?
     var quickSearchProvider: AIProvider?
     var quickSearchModelID: String?
     var sideChatModelID: String?

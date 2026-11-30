@@ -16,7 +16,7 @@ nonisolated enum AIEvidence {
             address?.query = nil
             address?.fragment = nil
             url = address?.url?.absoluteString ?? page.url.host ?? "attached page"
-            coverage = page.selection != nil ? "selection" : page.truncated ? "partial page" : "loaded page"
+            coverage = page.coverageDescription
             text = page.text
         }
     }

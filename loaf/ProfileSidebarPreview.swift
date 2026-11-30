@@ -159,6 +159,5 @@ struct ProfileSidebarPreview: View {
             }.fixedSize()
         }.padding(.horizontal, 6).frame(height: 32)
             .background(Color.primary.opacity(0.025), in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
     }
 }

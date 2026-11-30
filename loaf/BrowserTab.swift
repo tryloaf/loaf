@@ -20,7 +20,8 @@ struct MediaSource: Identifiable {
     var firstSeen = Date()
     var updated = Date()
     func samePresentation(as other: MediaSource) -> Bool {
-        id == other.id && title == other.title && artist == other.artist && artworkURL == other.artworkURL && paused == other.paused
+        id == other.id && title == other.title && artist == other.artist && artworkURL == other.artworkURL
+            && paused == other.paused
             && muted == other.muted && volume == other.volume && position == other.position
             && duration == other.duration && pictureInPicture == other.pictureInPicture
             && supportsAirPlay == other.supportsAirPlay
@@ -71,12 +72,19 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     @Published var title: String
     @Published var url: URL? {
         didSet {
-            if url != oldValue { pageRevision = UUID(); refreshNavigationAvailability() }
+            if url != oldValue {
+                pageRevision = UUID()
+                refreshNavigationAvailability()
+            }
         }
     }
     private(set) var pageRevision = UUID()
+    private(set) var documentMIMEType: String?
     @Published var page: BrowserPage {
-        didSet { refreshNavigationAvailability(); store?.application.refreshPowerPolicy() }
+        didSet {
+            refreshNavigationAvailability()
+            store?.application.refreshPowerPolicy()
+        }
     }
     private(set) var existingChatGPTSearch: ChatGPTSearch?
     private(set) var existingSideChat: SideChatState?
@@ -92,10 +100,20 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         guard let store, !isDisposed else { preconditionFailure("Cannot create a search for a closed tab") }
         let search = ChatGPTSearch(
             account: store.application.chatGPTAccount,
-            provider: { [weak store] in store?.preferences.quickSearchProvider },
+            provider: { [weak store] in store?.preferences.quickSearchProvider ?? store?.preferences.defaultAIProvider
+            },
             accounts: store.application.chatGPTAccounts,
             accountID: { [weak store] in store?.preferences.quickSearchAccountID },
-            selectedModelID: { [weak store] in store?.preferences.quickSearchModelID },
+            selectedModelID: { [weak store] in
+                guard let preferences = store?.preferences else { return nil }
+                return preferences.quickSearchModelID
+                    ?? (AppleIntelligence.resolve(preferences.quickSearchProvider ?? preferences.defaultAIProvider)
+                        == AppleIntelligence.resolve(preferences.defaultAIProvider)
+                        ? preferences.defaultAIModelID : nil)
+            },
+            selectedReasoningEffort: { [weak store] in
+                store?.preferences.quickSearchReasoningEffort ?? store?.preferences.defaultAIReasoningEffort
+            },
             searchEngine: { [weak store] in store?.preferences.aiSearchEngine ?? .google },
             claudeAccount: store.application.claudeAccount,
             enabled: { [weak store] in store.map { $0.preferences.aiFeaturesEnabled != false } ?? false })
@@ -237,7 +255,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
                 guard let self else { return }
                 self.mediaExpiryTimer = nil
                 let current = Date()
-                let remaining = self.media.filter { current.timeIntervalSince(self.mediaFramesSeen[$0.frameID] ?? $0.updated) < 8 }
+                let remaining = self.media.filter {
+                    current.timeIntervalSince(self.mediaFramesSeen[$0.frameID] ?? $0.updated) < 8
+                }
                 if remaining.count != self.media.count { self.media = remaining }
                 self.mediaFramesSeen = self.mediaFramesSeen.filter { current.timeIntervalSince($0.value) < 8 }
                 self.scheduleMediaExpiry()
@@ -302,7 +322,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         webView.allowsMagnification = true
         WebKitAdapter.setInspectionEnabled(webView, store.preferences.developerMenu == true)
         config.userContentController.add(WeakScriptHandler(self), contentWorld: .defaultClient, name: "loafLinkPreview")
-        config.userContentController.add(WeakScriptHandler(self), contentWorld: .defaultClient, name: "loafPageRevision")
+        config.userContentController.add(
+            WeakScriptHandler(self), contentWorld: .defaultClient, name: "loafPageRevision")
         config.userContentController.add(WeakScriptHandler(self), contentWorld: .defaultClient, name: "loafFavicon")
         config.userContentController.add(WeakScriptHandler(self), contentWorld: .defaultClient, name: "loafMedia")
         config.userContentController.add(WeakScriptHandler(self), contentWorld: .defaultClient, name: "loafStore")
@@ -458,7 +479,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     func reloadFromOrigin() {
         guard canReload else { return }
         reloadRequested = true
-        guard let navigation = webView.reloadFromOrigin() else { reloadRequested = false; return }
+        guard let navigation = webView.reloadFromOrigin() else {
+            reloadRequested = false
+            return
+        }
         activeNavigation = navigation
         faviconRefreshNavigation = navigation
     }
@@ -504,10 +528,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     }
 
     private func installPageScripts(in controller: WKUserContentController, store: BrowserStore) {
-        controller.addUserScript(WKUserScript(
-            source: PageScripts.layoutViewport, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
-        controller.addUserScript(WKUserScript(
-            source: PopupBlocking.script, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
+        controller.addUserScript(
+            WKUserScript(
+                source: PageScripts.layoutViewport, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
+        controller.addUserScript(
+            WKUserScript(
+                source: PopupBlocking.script, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
         controller.addUserScript(
             WKUserScript(
                 source: SiteShortcutBridge.script, injectionTime: .atDocumentStart, forMainFrameOnly: false,
@@ -526,7 +552,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
                 in: .defaultClient))
         controller.addUserScript(
             WKUserScript(
-                source: PageScripts.linkPreview + "\n" + PageScripts.pageEdits + "\n" + PageScripts.canvasGestures, injectionTime: .atDocumentStart, forMainFrameOnly: false,
+                source: PageScripts.linkPreview + "\n" + PageScripts.pageEdits + "\n" + PageScripts.canvasGestures,
+                injectionTime: .atDocumentStart, forMainFrameOnly: false,
                 in: .defaultClient))
         controller.addUserScript(
             WKUserScript(
@@ -674,10 +701,14 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
             return
         }
         if action.targetFrame?.isMainFrame == true {
-            if action.navigationType == .reload { reloadRequested = true }
-            else if action.navigationType != .other { reloadRequested = false }
+            if action.navigationType == .reload {
+                reloadRequested = true
+            } else if action.navigationType != .other {
+                reloadRequested = false
+            }
             if !restoringOpenerHistory, action.navigationType != .backForward,
-                action.navigationType != .reload, target != webView.url, openerReturnTrail != nil {
+                action.navigationType != .reload, target != webView.url, openerReturnTrail != nil
+            {
                 openerReturnTrail = nil
                 openerReturnItem = nil
                 openerBoundaryItem = nil
@@ -705,6 +736,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
             return
         }
 
+        if response.isForMainFrame { documentMIMEType = response.response.mimeType?.lowercased() }
         decisionHandler(
             Self.responsePolicy(
                 response.response, canShowMIMEType: response.canShowMIMEType, mainFrame: response.isForMainFrame))
@@ -747,6 +779,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         guard existingWebView === webView, page == .web else { return }
         clearBlockedPopup()
+        documentMIMEType = nil
         if requestedURL != nil, let activeNavigation, let navigation, activeNavigation !== navigation { return }
         reloadRequested = false
         if faviconRefreshNavigation !== navigation { faviconRefreshNavigation = nil }
@@ -933,7 +966,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
                 tab.downloadClickOrigin = downloadClickOrigin
                 window.joinBrowsingTrail(tab, source: self)
                 tab.loaded = true
-                tab.url = action.request.url.flatMap { $0.absoluteString.isEmpty ? nil : $0 } ?? URL(string: "about:blank")
+                tab.url =
+                    action.request.url.flatMap { $0.absoluteString.isEmpty ? nil : $0 } ?? URL(string: "about:blank")
                 return tab.webView
             }
         }
@@ -961,10 +995,13 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         _ webView: WKWebView, message: String, frame: WKFrameInfo,
         completionHandler: @escaping (Bool) -> Void
     ) {
-        guard existingWebView === webView, !isDisposed else { completionHandler(false); return }
+        guard existingWebView === webView, !isDisposed else {
+            completionHandler(false)
+            return
+        }
         if let approval = approvedOpenerRestore, approval.navigationID == navigationID,
-            ProcessInfo.processInfo.systemUptime <= approval.deadline {
-
+            ProcessInfo.processInfo.systemUptime <= approval.deadline
+        {
 
             approvedOpenerRestore = nil
             completionHandler(true)
@@ -976,7 +1013,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         let dialog = SiteJavaScriptDialog(
             kind: .confirm, message: "changes on this page may not be saved.", frame: frame,
             privateMode: store?.profileFor(profileID).privateMode == true)
-        dialog.alert.messageText = closeRequested ? "close this tab?" : reloadRequested ? "reload this page?" : "leave this page?"
+        dialog.alert.messageText =
+            closeRequested ? "close this tab?" : reloadRequested ? "reload this page?" : "leave this page?"
         dialog.alert.buttons[0].title = closeRequested ? "close tab" : reloadRequested ? "reload" : "leave page"
         dialog.alert.buttons[1].title = "keep page open"
         dialog.alert.buttons[1].keyEquivalent = "\u{1b}"

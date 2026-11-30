@@ -130,7 +130,6 @@ struct MediaMiniPlayer: View {
         .padding(.horizontal, 8).padding(.vertical, expanded ? 8 : 5)
         .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
         .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.06)))
         .shadow(color: .black.opacity(0.04), radius: 3, y: 1)
         .task(id: MediaArtwork.Identity(url: source.artworkURL, title: source.title, artist: source.artist)) {
             artwork = nil

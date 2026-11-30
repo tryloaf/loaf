@@ -51,6 +51,8 @@ struct AISettingsView: View {
                     set: { store.application.setAIFeaturesEnabled($0) }
                 )
             ).id("ai-features")
+            AIRouteSettings(store: store, accounts: accounts, claude: claude, quickSearch: false, defaults: true)
+                .id("default-ai-model").disabled(store.preferences.aiFeaturesEnabled == false)
             AIRouteSettings(
                 store: store, accounts: accounts, claude: claude, quickSearch: true
             )
@@ -60,10 +62,13 @@ struct AISettingsView: View {
             )
             .id("side-chat-model").disabled(store.preferences.aiFeaturesEnabled == false)
             Text(
-                "automatic uses Apple Intelligence on this Mac when available, otherwise your ChatGPT connection. quick search and side chat keep separate model choices."
+                "quick search and side chat use your default unless you override them here. automatic prefers Apple Intelligence on this Mac, then ChatGPT. page summaries keep their own settings."
             )
             .font(.caption).foregroundStyle(.secondary)
-            Picker("AI web search engine", selection: preference(\.aiSearchEngine, fallback: .google)) {
+            SelectedValuePicker(
+                "AI web search engine", selection: preference(\.aiSearchEngine, fallback: .google),
+                selectedTitle: (store.preferences.aiSearchEngine ?? .google).title
+            ) {
                 ForEach([SearchEngine.google, .duckduckgo, .bing], id: \.self) { Text($0.title).tag($0) }
             }.id("ai-search-engine").disabled(store.preferences.aiFeaturesEnabled == false)
             Text(
@@ -72,7 +77,7 @@ struct AISettingsView: View {
             .font(.caption).foregroundStyle(.secondary)
         }
         Section("page summaries") {
-            Picker(
+            SelectedValuePicker(
                 "summary provider",
                 selection: Binding<AIProvider?>(
                     get: { store.preferences.summaryProvider },
@@ -80,7 +85,8 @@ struct AISettingsView: View {
                         store.preferences.summaryProvider = $0
                         store.preferences.summaryModelID = nil
                         store.persistSoon()
-                    })
+                    }),
+                selectedTitle: store.preferences.summaryProvider?.title ?? "automatic · Apple Intelligence or Luna"
             ) {
                 Text("automatic · Apple Intelligence or Luna").tag(Optional<AIProvider>.none)
                 ForEach([AIProvider.onDevice, .chatgpt, .claude], id: \.self) { Text($0.title).tag(Optional($0)) }
@@ -90,14 +96,17 @@ struct AISettingsView: View {
                     summaryProvider == .chatgpt
                     ? accounts.account(id: store.preferences.summaryAccountID).models
                     : claude.models
-                Picker(
+                SelectedValuePicker(
                     "summary model",
                     selection: Binding<String?>(
                         get: { store.preferences.summaryModelID },
                         set: {
                             store.preferences.summaryModelID = $0
                             store.persistSoon()
-                        })
+                        }),
+                    selectedTitle: store.preferences.summaryModelID.flatMap { id in
+                        models.first { $0.id == id }?.name ?? id + " · unavailable"
+                    } ?? (summaryProvider == .chatgpt ? "Luna (default)" : "default Claude model")
                 ) {
                     Text(summaryProvider == .chatgpt ? "Luna (default)" : "default Claude model").tag(
                         Optional<String>.none)
@@ -138,7 +147,7 @@ struct AISettingsView: View {
                 Toggle("sync chat transcripts with iCloud", isOn: preference(\.syncSideChats, fallback: false)).id(
                     "saved-chats")
                 Text(
-                    "chats are encrypted on this Mac with a Keychain key. sync requires iCloud sync and iCloud Keychain. image attachments stay on this Mac. private chats are never saved."
+                    "chats are encrypted on this Mac with a Keychain key. sync requires iCloud sync and iCloud Keychain. file and image attachments stay on this Mac. private chats are never saved."
                 )
                 .font(.caption).foregroundStyle(.secondary)
                 if store.preferences.syncSideChats == true && !store.application.cloudSync.enabled {

@@ -49,7 +49,7 @@ struct ChatGPTConnectionView: View {
             }
             if showModel {
                 Text(
-                    "questions, follow-ups, and approved attachments go to OpenAI when you send. approved web tools use the AI search engine selected in intelligence settings. saved chats are encrypted on this Mac; optional iCloud sync omits image attachments."
+                    "questions, follow-ups, and approved attachments go to OpenAI when you send. approved web tools use the AI search engine selected in intelligence settings. saved chats are encrypted on this Mac; optional iCloud sync omits file and image attachments."
                 )
                 .font(.caption).foregroundStyle(.secondary)
             }
@@ -474,6 +474,12 @@ struct ChatGPTSearchView: View {
                                 store.preferences.quickSearchModelID = id
                                 store.persistSoon()
                                 search.use(provider: provider, model: id)
+                            },
+                            reasoningEffort: store.preferences.quickSearchReasoningEffort
+                                ?? store.preferences.defaultAIReasoningEffort,
+                            changeReasoningEffort: {
+                                store.preferences.quickSearchReasoningEffort = $0
+                                store.persistSoon()
                             }
                         ).frame(maxWidth: 240, alignment: .trailing).disabled(search.searching)
                         ChatSendButton(busy: search.searching, canSend: canSubmit) {

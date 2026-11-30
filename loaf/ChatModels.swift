@@ -41,13 +41,15 @@ nonisolated struct ChatModel: Identifiable, Equatable, Sendable {
 struct ChatModelPicker: View {
     @ObservedObject var account: ChatGPTAccount
     var body: some View {
-        Picker(
+        SelectedValuePicker(
             "model",
             selection: Binding<String?>(
                 get: { account.selectedModelID },
                 set: { id in
                     if let id { account.selectModel(id) }
-                })
+                }),
+            selectedTitle: account.selectedModel?.name ?? account.selectedModelID
+                ?? (account.checkingModels ? "loading models…" : "choose a model")
         ) {
             if account.selectedModel == nil {
                 Text(account.selectedModelID ?? (account.checkingModels ? "loading models…" : "choose a model"))

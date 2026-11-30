@@ -264,7 +264,8 @@ struct SettingsView: View {
                 .background(Color(nsColor: .windowBackgroundColor).ignoresSafeArea(.container, edges: .top))
                 .background(
                     SettingsTitlebarState(
-                        title: query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? section : "search results",
+                        title: query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            ? section : "search results",
                         promoted: headingPassed))
         }
         .onChange(of: section) { _, _ in headingPassed = false }
@@ -389,14 +390,24 @@ struct SettingsView: View {
         Group {
             Section("tabs & startup") {
                 Toggle("add new tabs at the top", isOn: optional(\.newTabsAtTop, fallback: true)).id("new-tabs-at-top")
-                Picker("pinned tabs", selection: optional(\.pinnedLayout, fallback: "grid")) {
+                SelectedValuePicker(
+                    "pinned tabs", selection: optional(\.pinnedLayout, fallback: "grid"),
+                    selectedTitle: store.preferences.pinnedLayout ?? "grid"
+                ) {
                     Text("grid").tag("grid")
                     Text("list").tag("list")
                 }.id("pinned-layout")
                 Toggle("restore windows and tabs on launch", isOn: optional(\.restoreSession, fallback: true)).id(
                     "restore")
                 Toggle("sleep idle tabs", isOn: optional(\.sleepIdleTabs, fallback: false)).id("sleep-tabs")
-                Picker("sleep after", selection: optional(\.tabSleepMinutes, fallback: 30)) {
+                SelectedValuePicker(
+                    "sleep after", selection: optional(\.tabSleepMinutes, fallback: 30),
+                    selectedTitle: {
+                        let minutes = store.preferences.tabSleepMinutes ?? 30
+                        return minutes < 60
+                            ? "\(minutes) minutes" : "\(minutes / 60) \(minutes == 60 ? "hour" : "hours")"
+                    }()
+                ) {
                     ForEach([5, 10, 15, 30, 60, 120, 240], id: \.self) { minutes in
                         Text(
                             minutes < 60 ? "\(minutes) minutes" : "\(minutes / 60) \(minutes == 60 ? "hour" : "hours")"
@@ -428,7 +439,14 @@ struct SettingsView: View {
                 Button("check for updates now") { updates.checkForUpdates() }.disabled(!updates.canCheckForUpdates)
             }
             Section("downloads") {
-                Picker("remove cached transfers after", selection: optional(\.downloadCacheDays, fallback: 7)) {
+                SelectedValuePicker(
+                    "remove cached transfers after", selection: optional(\.downloadCacheDays, fallback: 7),
+                    selectedTitle: {
+                        let days = store.preferences.downloadCacheDays ?? 7
+                        return days == 0
+                            ? "never" : [1, 7, 30].contains(days) ? "\(days) \(days == 1 ? "day" : "days")" : "custom…"
+                    }()
+                ) {
                     Text("1 day").tag(1)
                     Text("7 days").tag(7)
                     Text("30 days").tag(30)
@@ -520,11 +538,17 @@ struct SettingsView: View {
                     Button("apply") { applyWeatherCity() }.settingDisabled(
                         city.trimmingCharacters(in: .whitespacesAndNewlines) == store.preferences.weatherCity)
                 }.settingDisabled(store.preferences.weatherUsesCurrentLocation == true).id("weather")
-                Picker("temperature", selection: $store.preferences.fahrenheit) {
+                SelectedValuePicker(
+                    "temperature", selection: $store.preferences.fahrenheit,
+                    selectedTitle: store.preferences.fahrenheit ? "Fahrenheit · °F" : "Celsius · °C"
+                ) {
                     Text("Fahrenheit · °F").tag(true)
                     Text("Celsius · °C").tag(false)
                 }.onChange(of: store.preferences.fahrenheit) { _, _ in refreshWeather() }
-                Picker("provider", selection: optional(\.weatherProvider, fallback: "automatic")) {
+                SelectedValuePicker(
+                    "provider", selection: optional(\.weatherProvider, fallback: "automatic"),
+                    selectedTitle: store.preferences.weatherProvider == "open-meteo" ? "Open-Meteo" : "automatic"
+                ) {
                     Text("automatic").tag("automatic")
                     Text("Open-Meteo").tag("open-meteo")
                 }.onChange(of: store.preferences.weatherProvider) { _, _ in refreshWeather() }
@@ -552,14 +576,16 @@ struct SettingsView: View {
         Group {
             Section("\(store.profile.name) · profile color") {
                 if store.profile.privateMode {
-                    Toggle("use profile color in private browsing", isOn: Binding(
-                        get: { store.profile.personalization?.privateUsesProfileColor == true },
-                        set: { value in
-                            store.updateCurrent {
-                                $0.personalization = $0.personalization ?? Personalization()
-                                $0.personalization?.privateUsesProfileColor = value
-                            }
-                        }))
+                    Toggle(
+                        "use profile color in private browsing",
+                        isOn: Binding(
+                            get: { store.profile.personalization?.privateUsesProfileColor == true },
+                            set: { value in
+                                store.updateCurrent {
+                                    $0.personalization = $0.personalization ?? Personalization()
+                                    $0.personalization?.privateUsesProfileColor = value
+                                }
+                            }))
                     Text("appearance changes last until this private session ends.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
@@ -622,9 +648,12 @@ struct SettingsView: View {
             }
             Section("page transitions · all profiles") {
                 Toggle("soften sidebar resizing", isOn: optional(\.resizeTransition, fallback: true))
-                    .modifier(AppearancePreviewHover(option: .sidebarSmoothing, selection: $appearanceDemo)).id("resize-transition")
-                Text("stretch and blur the page while it redraws behind the sidebar animation. window resizing stays sharp.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .modifier(AppearancePreviewHover(option: .sidebarSmoothing, selection: $appearanceDemo)).id(
+                        "resize-transition")
+                Text(
+                    "stretch and blur the page while it redraws behind the sidebar animation. window resizing stays sharp."
+                )
+                .font(.caption).foregroundStyle(.secondary)
                 Toggle("tint wonderbar with profile color", isOn: optional(\.tintWonderbar, fallback: false)).modifier(
                     AppearancePreviewHover(option: .wonderbarTint, selection: $appearanceDemo)
                 ).id("tint-wonderbar")
@@ -659,7 +688,10 @@ struct SettingsView: View {
     }
     @ViewBuilder private var search: some View {
         Section("search engine") {
-            Picker("search engine", selection: optional(\.searchEngine, fallback: .google)) {
+            SelectedValuePicker(
+                "search engine", selection: optional(\.searchEngine, fallback: .google),
+                selectedTitle: (store.preferences.searchEngine ?? .google).title
+            ) {
                 ForEach(SearchEngine.available, id: \.self) { Text($0.title).tag($0) }
             }
             if store.preferences.searchEngine == .custom {
@@ -677,7 +709,10 @@ struct SettingsView: View {
             ).foregroundStyle(
                 .secondary)
             Toggle("search suggestions", isOn: $store.preferences.googleSuggestions).id("google-suggestions")
-            Picker("suggestion provider", selection: optional(\.suggestionProvider, fallback: .google)) {
+            SelectedValuePicker(
+                "suggestion provider", selection: optional(\.suggestionProvider, fallback: .google),
+                selectedTitle: (store.preferences.suggestionProvider ?? .google).title
+            ) {
                 ForEach(SuggestionProvider.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             Toggle("remote site discovery", isOn: optional(\.remoteSites, fallback: false)).id("site-discovery")
@@ -687,12 +722,16 @@ struct SettingsView: View {
         }
         Section("alternate search") {
             Toggle("enable alternate search shortcut", isOn: redirectBinding(\.enabled)).id("alternate-search")
-            Picker("provider", selection: redirectBinding(\.provider)) {
+            SelectedValuePicker(
+                "provider", selection: redirectBinding(\.provider),
+                selectedTitle: (store.preferences.alternateSearch ?? SearchRedirect()).title
+            ) {
                 ForEach(
                     SearchRedirect.availableProviders.filter {
                         ($0 != .appleIntelligence || AppleIntelligence.visibleProviders.contains(.onDevice))
                             && (store.preferences.aiFeaturesEnabled != false
-                                || ![.automatic, .chatgpt, .claude, .appleIntelligence, .perplexity, .googleAIOverview].contains($0))
+                                || ![.automatic, .chatgpt, .claude, .appleIntelligence, .perplexity, .googleAIOverview]
+                                    .contains($0))
                     }, id: \.self
                 ) {
                     Text(
@@ -708,7 +747,10 @@ struct SettingsView: View {
                     ).tag($0)
                 }
             }.settingDisabled(!(store.preferences.alternateSearch ?? SearchRedirect()).enabled)
-            Picker("shortcut", selection: redirectBinding(\.shortcut)) {
+            SelectedValuePicker(
+                "shortcut", selection: redirectBinding(\.shortcut),
+                selectedTitle: (store.preferences.alternateSearch ?? SearchRedirect()).shortcut.rawValue
+            ) {
                 ForEach(SearchRedirect.Shortcut.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }.settingDisabled(!(store.preferences.alternateSearch ?? SearchRedirect()).enabled)
             if store.preferences.alternateSearch?.provider == .custom {
@@ -818,10 +860,12 @@ struct SettingsView: View {
                     ExternalAppLinkSettingsRow(store: store, identity: identity)
                 }
                 Button("add app…") { addExternalApp() }
-                Text(store.profile.privateMode
-                    ? "new choices last for this private session. app-wide blocks and ask settings still apply."
-                    : "changing an app here applies to all profiles on this Mac. website and app blocks or explicit ask settings take priority over automatic opening.")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text(
+                    store.profile.privateMode
+                        ? "new choices last for this private session. app-wide blocks and ask settings still apply."
+                        : "changing an app here applies to all profiles on this Mac. website and app blocks or explicit ask settings take priority over automatic opening."
+                )
+                .font(.caption).foregroundStyle(.secondary)
             }.id("external-app-links")
             Section("website interaction · all profiles") {
                 Toggle(
@@ -874,16 +918,21 @@ struct SettingsView: View {
         panel.prompt = "add app"
         let completion: (NSApplication.ModalResponse) -> Void = { response in
             guard response == .OK, let url = panel.url,
-                store.application.profiles.contains(where: { $0.id == profileID }) else { return }
+                store.application.profiles.contains(where: { $0.id == profileID })
+            else { return }
             let identity = ExternalAppLinkPreference.identity(for: url)
             guard store.externalAppLinkPreference(identity: identity, profileID: profileID) == nil else { return }
             let name = FileManager.default.displayName(atPath: url.path)
             store.setExternalAppLinkPreference(
-                .init(name: name.hasSuffix(".app") ? String(name.dropLast(4)) : name,
+                .init(
+                    name: name.hasSuffix(".app") ? String(name.dropLast(4)) : name,
                     applicationPath: url.path, policy: .inherit), identity: identity, profileID: profileID)
         }
-        if let window = NSApp.keyWindow { panel.beginSheetModal(for: window, completionHandler: completion) }
-        else { panel.begin(completionHandler: completion) }
+        if let window = NSApp.keyWindow {
+            panel.beginSheetModal(for: window, completionHandler: completion)
+        } else {
+            panel.begin(completionHandler: completion)
+        }
     }
     private var externalAppIdentities: [String] {
         store.externalAppLinkPreferences.keys.sorted {
@@ -1036,30 +1085,48 @@ struct SettingsView: View {
     private var advanced: some View {
         Group {
             Section("performance") {
-                Picker("performance indicator", selection: optional(\.performanceIndicatorVisibility, fallback: .whenActive)) {
+                SelectedValuePicker(
+                    "performance indicator",
+                    selection: optional(\.performanceIndicatorVisibility, fallback: .whenActive),
+                    selectedTitle: (store.preferences.performanceIndicatorVisibility ?? .whenActive).title
+                ) {
                     ForEach(PerformanceIndicatorVisibility.allCases, id: \.self) { visibility in
                         Text(visibility.title).tag(visibility)
                     }
                 }.id("performance-indicator")
                 if store.application.resources.hasInternalBattery {
-                    Toggle("power saver", isOn: Binding(
-                        get: { store.preferences.gameMode != true && resourceMonitor.saverEnabled },
-                        set: { optional(\.powerSaver, fallback: false).wrappedValue = $0 }))
-                        .disabled(store.preferences.gameMode == true || resourceMonitor.automaticSaverRequested).id("power-saver")
-                    Picker("enable on battery below", selection: optional(\.powerSaverThreshold, fallback: 0)) {
+                    Toggle(
+                        "power saver",
+                        isOn: Binding(
+                            get: { store.preferences.gameMode != true && resourceMonitor.saverEnabled },
+                            set: { optional(\.powerSaver, fallback: false).wrappedValue = $0 })
+                    )
+                    .disabled(store.preferences.gameMode == true || resourceMonitor.automaticSaverRequested).id(
+                        "power-saver")
+                    SelectedValuePicker(
+                        "enable on battery below", selection: optional(\.powerSaverThreshold, fallback: 0),
+                        selectedTitle: (store.preferences.powerSaverThreshold ?? 0) == 0
+                            ? "never" : "\(store.preferences.powerSaverThreshold ?? 0)%"
+                    ) {
                         Text("never").tag(0)
                         ForEach([10, 20, 30, 50], id: \.self) { Text("\($0)%").tag($0) }
                     }
-                    Text(store.preferences.gameMode == true
-                        ? "off while game mode is on. your power saver choice resumes afterward."
-                        : "reduces background activity and sleeps eligible idle tabs after five minutes. also follows macOS Low Power Mode.")
-                        .font(.caption).foregroundStyle(.secondary)
+                    Text(
+                        store.preferences.gameMode == true
+                            ? "off while game mode is on. your power saver choice resumes afterward."
+                            : "reduces background activity and sleeps eligible idle tabs after five minutes. also follows macOS Low Power Mode."
+                    )
+                    .font(.caption).foregroundStyle(.secondary)
                 }
                 Toggle("game mode", isOn: optional(\.gameMode, fallback: false)).id("game-mode")
-                Text("prioritizes foreground browsing and suspends background pages while loaf is active. uses more power.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Text("macOS Low Power Mode and temperature limits can still reduce frame rates. turn off Low Power Mode in System Settings for the best performance.")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text(
+                    "prioritizes foreground browsing and suspends background pages while loaf is active. uses more power."
+                )
+                .font(.caption).foregroundStyle(.secondary)
+                Text(
+                    "macOS Low Power Mode and temperature limits can still reduce frame rates. turn off Low Power Mode in System Settings for the best performance."
+                )
+                .font(.caption).foregroundStyle(.secondary)
             }
             Section("browsing time") {
                 Toggle("save local browsing time", isOn: optional(\.tracksScreenTime, fallback: false)).id(
@@ -1069,6 +1136,8 @@ struct SettingsView: View {
                 Button("delete browsing-time data…", role: .destructive) { confirmTrackingDeletion = true }
             }
             Section("menus") {
+                Toggle("searchable context menus", isOn: optional(\.searchableContextMenus, fallback: true))
+                    .id("searchable-context-menus")
                 Toggle("capitalize menu labels", isOn: optional(\.capitalizeMenus, fallback: true))
                     .id("capitalize-menus")
             }
@@ -1085,11 +1154,17 @@ struct SettingsView: View {
                             }
                         }
                     }
-                Picker("web inspector", selection: optional(\.inspectorMode, fallback: .inline)) {
+                SelectedValuePicker(
+                    "web inspector", selection: optional(\.inspectorMode, fallback: .inline),
+                    selectedTitle: store.preferences.inspectorMode == .detached ? "separate window" : "inline"
+                ) {
                     Text("separate window").tag(InspectorMode.detached)
                     Text("inline").tag(InspectorMode.inline)
                 }.settingDisabled(store.preferences.developerMenu != true).id("inspector-mode")
-                Picker("default browser identity", selection: optional(\.userAgentMode, fallback: .automatic)) {
+                SelectedValuePicker(
+                    "default browser identity", selection: optional(\.userAgentMode, fallback: .automatic),
+                    selectedTitle: (store.preferences.userAgentMode ?? .automatic).title
+                ) {
                     ForEach(UserAgentMode.allCases, id: \.self) { Text($0.title).tag($0) }
                 }.id("identity")
                 if store.preferences.userAgentMode == .custom {
@@ -1418,7 +1493,9 @@ private struct SavedWebsiteSettingsRow: View {
         } message: {
             Text("this can sign you out of this site and its subdomains in \(actionProfileName). It cannot be undone.")
         }
-        .destructiveConfirmationDialog("reset website overrides?", isPresented: $confirmReset, titleVisibility: .visible) {
+        .destructiveConfirmationDialog(
+            "reset website overrides?", isPresented: $confirmReset, titleVisibility: .visible
+        ) {
             Button("reset overrides", role: .destructive) {
                 guard actionProfileID == store.selectedProfileID else { return }
                 reset()
@@ -1442,7 +1519,8 @@ private struct SavedWebsiteSettingsRow: View {
         }
         if settings.pointerLock == "deny" { details.append("pointer blocked") }
         if let policy = settings.externalAppLinks, policy != .inherit {
-            details.append(policy == .block ? "app links blocked" : policy == .ask ? "app links ask" : "app links automatic")
+            details.append(
+                policy == .block ? "app links blocked" : policy == .ask ? "app links ask" : "app links automatic")
         }
         if !settings.javascript { details.append("javascript off") }
         if settings.zoom != 1 { details.append("\(Int((settings.zoom * 100).rounded()))% zoom") }

@@ -10,6 +10,7 @@ extension BrowserWindowState {
         canShowSideChat && selectedTab?.page == .web && selectedTab?.url != nil
             && selectedTab?.existingSideChat?.session.searching != true
             && selectedTab?.existingSideChat?.capturing != true
+            && selectedTab?.existingSideChat?.importingFiles != true
     }
     func summarizePage() {
         guard canSummarizePage, let tab = selectedTab else { return }
@@ -121,6 +122,8 @@ struct SideChatResizeHandle: View {
     private weak var tab: BrowserTab?
     @Published var attachedTabIDs: [UUID] = []
     @Published var images: [ChatImageAttachment] = []
+    @Published var documents: [ChatDocumentAttachment] = []
+    @Published private(set) var importingFiles = false
     @Published var savedChatID = UUID()
     var attachedTabs: [BrowserTab] {
         guard let tab, let store = tab.store else { return [] }
@@ -128,22 +131,61 @@ struct SideChatResizeHandle: View {
             attachedTabIDs.contains($0.id) && $0.profileID == tab.profileID && $0.page == .web && !$0.isDisposed
         }
     }
-    func attachImage() {
-        guard session.acceptsImages else { return }
+    func attachImage() { attachFile() }
+    func attachFile() {
+        guard !session.searching, !capturing, !importingFiles else { return }
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.image]
         panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
         guard panel.runModal() == .OK else { return }
-        do {
-            guard images.count + panel.urls.count <= ChatImageAttachment.maximumCount else {
-                throw ChatGPTFailure.message("attach up to 4 images.")
+        attachFiles(panel.urls)
+    }
+    @discardableResult func attachDroppedFiles(_ providers: [NSItemProvider]) -> Bool {
+        guard !session.searching, !capturing, !importingFiles else { return false }
+        guard providers.count <= ChatImageAttachment.maximumCount else {
+            error = "attach up to 4 files."
+            return true
+        }
+        importFiles { try await ChatAttachmentImport.fileURLs(providers) }
+        return true
+    }
+    func attachFiles(_ urls: [URL]) { importFiles { urls } }
+    private func importFiles(_ loadURLs: @escaping @MainActor () async throws -> [URL]) {
+        guard !session.searching, !capturing, !importingFiles else { return }
+        error = nil
+        importingFiles = true
+        let current = generation
+        let existingImages = images
+        let existingDocuments = documents
+        let acceptsImages = session.acceptsImages
+        task = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if generation == current {
+                    importingFiles = false
+                    task = nil
+                }
             }
-            let attachments = try panel.urls.map(ChatImageAttachment.read)
-            guard (images + attachments).reduce(0, { $0 + $1.jpeg.count }) <= ChatImageAttachment.maximumTotalBytes
-            else { throw ChatGPTFailure.message("attachments must total less than 20 MB.") }
-            images += attachments
-            error = nil
-        } catch { self.error = error.localizedDescription }
+            do {
+                let urls = try await loadURLs()
+                try Task.checkCancellation()
+                let reader = Task.detached(priority: .userInitiated) {
+                    try ChatAttachmentBatch.read(
+                        urls, images: existingImages, documents: existingDocuments, acceptsImages: acceptsImages)
+                }
+                let batch = try await withTaskCancellationHandler {
+                    try await reader.value
+                } onCancel: {
+                    reader.cancel()
+                }
+                try Task.checkCancellation()
+                guard generation == current else { return }
+                images = batch.images
+                documents = batch.documents
+            } catch is CancellationError {} catch {
+                if generation == current { self.error = error.localizedDescription }
+            }
+        }
     }
     @discardableResult func saveChat() -> Bool {
         guard let tab, let store = tab.store else { return session.turns.isEmpty }
@@ -185,10 +227,19 @@ struct SideChatResizeHandle: View {
         includePage = tab.page == .web && tab.url != nil
         session = ChatSession(
             account: account,
-            provider: { [weak tab] in tab?.store?.preferences.aiProvider },
+            provider: { [weak tab] in tab?.store?.preferences.aiProvider ?? tab?.store?.preferences.defaultAIProvider },
             accounts: tab.store?.application.chatGPTAccounts,
             accountID: { [weak tab] in tab?.store?.preferences.sideChatAccountID },
-            selectedModelID: { [weak tab] in tab?.store?.preferences.sideChatModelID },
+            selectedModelID: { [weak tab] in
+                guard let preferences = tab?.store?.preferences else { return nil }
+                return preferences.sideChatModelID
+                    ?? (AppleIntelligence.resolve(preferences.aiProvider ?? preferences.defaultAIProvider)
+                        == AppleIntelligence.resolve(preferences.defaultAIProvider)
+                        ? preferences.defaultAIModelID : nil)
+            },
+            selectedReasoningEffort: { [weak tab] in
+                tab?.store?.preferences.sideChatReasoningEffort ?? tab?.store?.preferences.defaultAIReasoningEffort
+            },
             searchEngine: { [weak tab] in tab?.store?.preferences.aiSearchEngine ?? .google },
             claudeAccount: tab.store?.application.claudeAccount,
             enabled: { [weak tab] in
@@ -233,6 +284,7 @@ struct SideChatResizeHandle: View {
         task?.cancel()
         task = nil
         capturing = false
+        importingFiles = false
         summaryPending = false
         cloudSharingAllowed = false
         disconnectError = "\(provider.title) disconnected. reconnect in intelligence settings to send again."
@@ -247,14 +299,16 @@ struct SideChatResizeHandle: View {
     var hasEarlierAttachments: Bool {
         session.turns.contains {
             $0.context != nil || $0.capture != nil || !$0.attachedPages.isEmpty || !$0.images.isEmpty
+                || !($0.documents ?? []).isEmpty
         }
     }
     var needsCloudPermission: Bool {
-        (summaryPending || includePage || !attachedTabIDs.isEmpty || !images.isEmpty || hasEarlierAttachments)
+        (summaryPending || includePage || !attachedTabIDs.isEmpty || !images.isEmpty || !documents.isEmpty
+            || hasEarlierAttachments)
             && session.provider.usesCloud && (!cloudSharingAllowed || permittedCloudProvider != session.provider)
     }
     var canSubmit: Bool {
-        !capturing && !session.searching && session.available && !needsCloudPermission
+        !capturing && !importingFiles && !session.searching && session.available && !needsCloudPermission
             && (summaryPending
                 || (!session.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     && session.draft.utf8.count <= 8_000
@@ -282,12 +336,12 @@ struct SideChatResizeHandle: View {
     }
     func showPreview() { capture(send: false) }
     func useAutomatic() {
-        guard !capturing, !session.searching else { return }
+        guard !capturing, !importingFiles, !session.searching else { return }
         cloudSharingAllowed = false
         session.useAutomatic()
     }
     func useProvider(_ provider: AIProvider) {
-        guard !capturing, !session.searching else { return }
+        guard !capturing, !importingFiles, !session.searching else { return }
         if tab?.store?.preferences.aiProvider != provider {
             cloudSharingAllowed = false
             tab?.store?.preferences.sideChatModelID = nil
@@ -297,7 +351,7 @@ struct SideChatResizeHandle: View {
         session.use(provider: provider)
     }
     func summarize() {
-        guard !capturing, !session.searching, let tab, let store = tab.store,
+        guard !capturing, !importingFiles, !session.searching, let tab, let store = tab.store,
             tab.page == .web, tab.url != nil, store.preferences.aiFeaturesEnabled != false,
             store.application.sideChatAccess.allowsAccess(
                 requiresPassword: store.preferences.requireSideChatPassword == true)
@@ -327,7 +381,7 @@ struct SideChatResizeHandle: View {
     }
 
     private func capture(send: Bool) {
-        guard !capturing, let tab, !tab.isDisposed, let store = tab.store,
+        guard !capturing, !importingFiles, let tab, !tab.isDisposed, let store = tab.store,
             store.application.sideChatAccess.allowsAccess(
                 requiresPassword: store.preferences.requireSideChatPassword == true)
         else { return }
@@ -340,6 +394,7 @@ struct SideChatResizeHandle: View {
         let sharesPage = summary || includePage
         let extraTabs = summary ? [] : attachedTabs
         let attachedImages = summary ? [] : images
+        let attachedDocuments = summary ? [] : documents
         let captureTarget = sharesPage ? TabChatTarget(tab) : nil
         if send && needsCloudPermission { return }
         generation = UUID()
@@ -356,9 +411,14 @@ struct SideChatResizeHandle: View {
             do {
                 let selected =
                     !summary && selectionNavigation == tab.navigationID && selectionURL == tab.url ? selection : nil
-                let context = sharesPage ? try await TabChatContextService.capture(tab, selection: selected) : nil
+                let context =
+                    sharesPage
+                    ? try await TabChatContextService.capture(tab, selection: selected, query: summary ? nil : question)
+                    : nil
                 var contexts: [TabChatContext] = []
-                for other in extraTabs { contexts.append(try await TabChatContextService.capture(other)) }
+                for other in extraTabs {
+                    contexts.append(try await TabChatContextService.capture(other, query: summary ? nil : question))
+                }
                 try Task.checkCancellation()
                 guard generation == current, !tab.isDisposed else { return }
                 preview = context
@@ -373,9 +433,15 @@ struct SideChatResizeHandle: View {
                     session.draft = question
                     session.submit(
                         context: context,
-                        captureTarget: captureTarget, attachedPages: contexts, images: attachedImages, summary: summary)
+                        captureTarget: captureTarget, attachedPages: contexts, images: attachedImages,
+                        documents: attachedDocuments, summary: summary)
                     summaryPending = false
-                    if summary { session.draft = draft } else { images = [] }
+                    if summary {
+                        session.draft = draft
+                    } else {
+                        images = []
+                        documents = []
+                    }
                 }
             } catch is CancellationError {} catch {
                 if generation == current { self.error = error.localizedDescription }
@@ -387,6 +453,7 @@ struct SideChatResizeHandle: View {
         task?.cancel()
         task = nil
         capturing = false
+        importingFiles = false
         summaryPending = false
         session.stop()
     }
@@ -403,6 +470,7 @@ struct SideChatResizeHandle: View {
         savedChatID = UUID()
         attachedTabIDs = []
         images = []
+        documents = []
         stop()
         session.clear()
         preview = nil
@@ -427,9 +495,11 @@ struct SideChatPanel: View {
     @State private var deletingChat: SavedChat?
     @State private var historyVisible = false
     @State private var followsAnswer = true
+    @State private var fileDropTargeted = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shownContext: TabChatContext?
     @State private var shownCapture: TabChatCapture?
+    @State private var shownDocument: ChatDocumentAttachment?
     @Environment(\.colorScheme) private var scheme
 
     init?(store: BrowserStore, tab: BrowserTab) {
@@ -494,22 +564,22 @@ struct SideChatPanel: View {
                 }
                 .help("close chat").accessibilityLabel("close chat")
             }.buttonStyle(ChatControlStyle()).foregroundStyle(.secondary)
-                .padding(.leading, 20).padding(.trailing, 12).frame(height: 52)
+                .padding(.leading, 14).padding(.trailing, 8).frame(height: 42)
             if let error = archive.error {
                 Text(error).font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 16).padding(
                     .bottom, 8)
             }
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 28) {
+                    LazyVStack(alignment: .leading, spacing: 20) {
                         if session.turns.isEmpty {
                             if session.available {
                                 VStack(alignment: .leading, spacing: 10) {
                                     Text("what would you like to know?")
-                                        .font(.system(size: 23, weight: .medium)).tracking(-0.5)
+                                        .font(.system(size: 20, weight: .medium)).tracking(-0.5)
                                     Text("ask about this page, or start with a question.")
                                         .font(.system(size: 13)).foregroundStyle(.secondary).lineSpacing(3)
-                                }.padding(.top, 32).padding(.bottom, 12)
+                                }.padding(.top, 20).padding(.bottom, 8)
                             } else if session.provider == .chatgpt {
                                 ChatGPTConnectionView(account: account)
                             } else if session.provider == .claude {
@@ -535,6 +605,14 @@ struct SideChatPanel: View {
                                     .frame(maxWidth: .infinity, alignment: .trailing)
                                 if let context = turn.context { PageContextReference(context: context) }
                                 ForEach(turn.attachedPages) { PageContextReference(context: $0) }
+                                ForEach(turn.documents ?? []) { document in
+                                    Button {
+                                        shownDocument = document
+                                    } label: {
+                                        Label(document.name, systemImage: "doc.text").font(.system(size: 11))
+                                            .foregroundStyle(.secondary).lineLimit(1)
+                                    }.buttonStyle(.plain).help("preview attached file")
+                                }
                                 ForEach(turn.images) { image in
                                     if let thumbnail = NSImage(data: image.jpeg) {
                                         Image(nsImage: thumbnail).resizable().scaledToFit().frame(maxHeight: 120)
@@ -602,12 +680,12 @@ struct SideChatPanel: View {
                             }.id(turn.id)
                         }
                         Color.clear.frame(height: 1).id("chat-bottom")
-                    }.padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 48)
+                    }.padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 28)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .overlay(alignment: .bottom) {
                     ChatTranscriptEdge(surface: scheme == .dark ? Color(white: 0.10) : Color(white: 0.985))
-                        .frame(height: 48)
+                        .frame(height: 28)
                 }
                 .onScrollGeometryChange(for: Bool.self) { geometry in
                     geometry.contentSize.height - geometry.visibleRect.maxY < 80
@@ -622,7 +700,7 @@ struct SideChatPanel: View {
                     if followsAnswer { proxy.scrollTo("chat-bottom", anchor: .bottom) }
                 }
             }
-            composer.padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 12)
+            composer.padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 10)
         }
         .background(scheme == .dark ? Color(white: 0.10) : Color(white: 0.985))
         .environment(
@@ -651,6 +729,16 @@ struct SideChatPanel: View {
         .popover(item: $shownContext) { context in
             PageContextPreview(context: context).padding(16).frame(width: 340)
         }
+        .popover(item: $shownDocument) { document in
+            VStack(alignment: .leading, spacing: 10) {
+                Text(document.name).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                ScrollView {
+                    Text(document.text).font(.system(size: 12)).textSelection(.enabled).frame(
+                        maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 300)
+            }.padding(14).frame(width: 320)
+        }
         .popover(item: $shownCapture) { capture in
             PageCapturePreview(capture: capture).padding(16).frame(width: 380)
         }
@@ -675,7 +763,13 @@ struct SideChatPanel: View {
         .onChange(of: store.sideChatFocusID) { _, _ in focused = true }
         .onChange(of: tab.navigationID) { _, _ in state.pageChanged() }
         .onChange(of: tab.url) { _, _ in state.pageChanged() }
-        .onExitCommand { store.closeSideChat(tab) }
+        .onExitCommand {
+            if session.searching || state.capturing || state.importingFiles {
+                state.stop()
+            } else {
+                store.closeSideChat(tab)
+            }
+        }
     }
 
     private var composer: some View {
@@ -690,11 +784,14 @@ struct SideChatPanel: View {
             if let request = session.pageCaptureRequest {
                 PageCaptureApprovalView(request: request) { session.decideCapture($0, requestID: request.id) }
             }
-            ChatComposerSurface(focused: focused) {
-                VStack(alignment: .leading, spacing: 10) {
-                    if state.includePage || !state.attachedTabs.isEmpty || !state.images.isEmpty {
+            ChatComposerSurface(focused: focused || fileDropTargeted) {
+                VStack(alignment: .leading, spacing: 6) {
+                    if state.includePage || !state.attachedTabs.isEmpty || !state.images.isEmpty
+                        || !state.documents.isEmpty
+                    {
                         ChatAttachmentList(
                             count: (state.includePage ? 1 : 0) + state.attachedTabs.count + state.images.count
+                                + state.documents.count
                         ) {
                             VStack(spacing: 6) {
                                 if state.includePage {
@@ -710,7 +807,7 @@ struct SideChatPanel: View {
                                             ? "remove attached page" : "remove selection",
                                         removeHelp: state.selection == nil
                                             ? "remove page" : "use the page instead of the selection",
-                                        canRemove: !state.capturing && !session.searching
+                                        canRemove: !state.capturing && !state.importingFiles && !session.searching
                                     ) {
                                         if state.selection != nil {
                                             state.removeSelection()
@@ -718,7 +815,6 @@ struct SideChatPanel: View {
                                             state.includePage = false
                                         }
                                     }
-                                    .popover(isPresented: $previewVisible) { preview }
                                 }
                                 ForEach(state.attachedTabs) { attached in
                                     ChatAttachmentRow(
@@ -726,9 +822,22 @@ struct SideChatPanel: View {
                                         detail: attachmentDetail(for: attached),
                                         icon: .document,
                                         removeLabel: "remove " + attached.sidebarTitle,
-                                        canRemove: !state.capturing && !session.searching
+                                        canRemove: !state.capturing && !state.importingFiles && !session.searching
                                     ) {
                                         state.attachedTabIDs.removeAll { $0 == attached.id }
+                                    }
+                                }
+                                ForEach(state.documents) { document in
+                                    ChatAttachmentRow(
+                                        title: document.name,
+                                        detail: "file · "
+                                            + ByteCountFormatter.string(
+                                                fromByteCount: Int64(document.fileBytes), countStyle: .file),
+                                        icon: .document, preview: { shownDocument = document },
+                                        removeLabel: "remove " + document.name,
+                                        canRemove: !state.capturing && !state.importingFiles && !session.searching
+                                    ) {
+                                        state.documents.removeAll { $0.id == document.id }
                                     }
                                 }
                                 ForEach(state.images) { image in
@@ -738,7 +847,7 @@ struct SideChatPanel: View {
                                         icon: .document,
                                         thumbnail: NSImage(data: image.jpeg),
                                         removeLabel: "remove " + image.name,
-                                        canRemove: !state.capturing && !session.searching
+                                        canRemove: !state.capturing && !state.importingFiles && !session.searching
                                     ) {
                                         state.images.removeAll { $0.id == image.id }
                                     }
@@ -750,7 +859,8 @@ struct SideChatPanel: View {
                         text: $session.draft,
                         placeholder: session.turns.isEmpty ? "ask anything…" : "ask a follow-up…",
                         focused: Binding(get: { focused }, set: { focused = $0 }),
-                        enabled: !state.capturing && !session.searching
+                        enabled: !state.capturing && !state.importingFiles && !session.searching,
+                        acceptFiles: { state.attachFiles($0) }
                     ) { state.submit() }
                     HStack(spacing: 4) {
                         Menu {
@@ -771,10 +881,8 @@ struct SideChatPanel: View {
                                     }
                                 }
                             }.disabled(state.attachedTabIDs.count >= 5)
-                            Button("attach images…") { state.attachImage() }
-                                .disabled(
-                                    !session.acceptsImages
-                                        || state.images.count >= 4)
+                            Button("attach files…") { state.attachFile() }
+                                .disabled(state.images.count + state.documents.count >= 4 || state.importingFiles)
                             Button("reset web permissions") { session.revokeWebTools() }
                             if session.allowsAllPageReads {
                                 Button("reset page-read permission") { session.revokePageReads() }
@@ -786,16 +894,26 @@ struct SideChatPanel: View {
                             GolzheimIcon(icon: .plus, size: 17, weight: 220).foregroundStyle(.secondary)
                                 .frame(width: 32, height: 32).contentShape(Rectangle())
                         }.menuStyle(.button).buttonStyle(ChatControlStyle()).menuIndicator(.hidden).fixedSize()
-                            .disabled(state.capturing || session.searching)
-                            .help("attach tabs or up to 4 images · 10 MB per file, 20 MB total").accessibilityLabel(
+                            .disabled(state.capturing || state.importingFiles || session.searching)
+                            .help("attach tabs or up to 4 files · images, PDFs and text · 10 MB each, 20 MB total")
+                            .accessibilityLabel(
                                 "add context")
                         Spacer(minLength: 2)
                         modelSelector
-                        ChatSendButton(busy: state.capturing || session.searching, canSend: state.canSubmit) {
-                            if state.capturing || session.searching { state.stop() } else { state.submit() }
+                        ChatSendButton(
+                            busy: state.capturing || state.importingFiles || session.searching, canSend: state.canSubmit
+                        ) {
+                            if state.capturing || state.importingFiles || session.searching {
+                                state.stop()
+                            } else {
+                                state.submit()
+                            }
                         }
                     }
                 }
+            }
+            .onDrop(of: [UTType.fileURL.identifier], isTargeted: $fileDropTargeted) { providers in
+                state.attachDroppedFiles(providers)
             }
             if state.summaryPending {
                 HStack {
@@ -805,33 +923,35 @@ struct SideChatPanel: View {
                 }
             }
             if state.needsCloudPermission {
-                Button {
-                    state.allowCloudSharing()
-                    focused = true
-                } label: {
-                    Text("allow sharing this chat’s attachments").padding(.horizontal, 8).padding(.vertical, 6)
-                }.buttonStyle(ChatControlStyle(selected: true)).font(.system(size: 11)).foregroundStyle(.secondary)
-                Button {
-                    state.showPreview()
-                    previewVisible = true
-                } label: {
-                    HStack(spacing: 5) {
-                        GolzheimIcon(icon: .lock, size: 10)
-                        Text("review chat attachments").font(.system(size: 11))
-                        GolzheimIcon(icon: .disclosureDown, size: 8).rotationEffect(.degrees(-90))
-                    }.padding(.horizontal, 5).padding(.vertical, 3)
-                }.buttonStyle(ChatControlStyle()).foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    Button {
+                        state.allowCloudSharing()
+                        focused = true
+                    } label: {
+                        Text("allow attachment sharing").padding(.horizontal, 8).padding(.vertical, 5)
+                    }.buttonStyle(ChatControlStyle(selected: true))
+                        .help("allow sharing this chat’s attachments with " + session.provider.serviceName)
+                    Spacer(minLength: 0)
+                    Button {
+                        state.showPreview()
+                        previewVisible = true
+                    } label: {
+                        Label("review", systemImage: "lock").padding(4)
+                    }.buttonStyle(ChatControlStyle())
+                }.font(.system(size: 11)).foregroundStyle(.secondary)
             }
             if !state.includePage && state.hasEarlierAttachments {
-                Text("earlier page context remains in this chat. start a new chat to clear it.")
+                Text("earlier attachments stay in this chat.")
                     .font(.system(size: 10)).foregroundStyle(.secondary).padding(.horizontal, 4)
             }
             if let error = state.error { Text(error).font(.system(size: 12)).foregroundStyle(.secondary) }
+            if state.importingFiles { Text("reading files…").font(.system(size: 10)).foregroundStyle(.secondary) }
             if state.capturing { Text("reading page…").font(.system(size: 10)).foregroundStyle(.secondary) }
             if session.draft.utf8.count > 8_000 {
                 Text("shorten your question to continue").font(.system(size: 10)).foregroundStyle(.secondary)
             }
         }
+        .popover(isPresented: $previewVisible) { preview }
     }
     private func attachmentDetail(for tab: BrowserTab, selection: Bool = false) -> String {
         let kind = selection ? "selected text" : "attached tab"
@@ -856,9 +976,15 @@ struct SideChatPanel: View {
                 store.preferences.sideChatModelID = id
                 store.persistSoon()
                 session.use(provider: provider, model: id)
+            },
+            reasoningEffort: store.preferences.sideChatReasoningEffort ?? store.preferences.defaultAIReasoningEffort,
+            changeReasoningEffort: {
+                store.preferences.sideChatReasoningEffort = $0
+                store.persistSoon()
             }
         )
-        .frame(maxWidth: 170, alignment: .trailing).layoutPriority(-1).disabled(state.capturing || session.searching)
+        .frame(maxWidth: 170, alignment: .trailing).layoutPriority(-1).disabled(
+            state.capturing || state.importingFiles || session.searching)
     }
     private func changeProvider(_ value: AIProvider) {
         state.useProvider(value)
@@ -896,9 +1022,15 @@ struct SideChatPanel: View {
             } else {
                 ProgressView().controlSize(.small)
             }
+            ForEach(state.documents) { document in
+                DisclosureGroup(document.name) {
+                    ScrollView { Text(document.text).font(.system(size: 11)).textSelection(.enabled) }.frame(
+                        maxHeight: 160)
+                }.font(.system(size: 12))
+            }
             if state.hasEarlierAttachments {
                 Text(
-                    "earlier pages and images remain attached to this conversation and are included in follow-up questions."
+                    "earlier attachments remain in this conversation. start a new chat to clear them."
                 )
                 .font(.system(size: 12)).foregroundStyle(.secondary)
             }
@@ -978,6 +1110,7 @@ struct PageContextPreview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(context.title).font(.system(size: 13, weight: .medium))
+            Text(context.coverageDescription).font(.system(size: 11)).foregroundStyle(.secondary)
             Text(
                 context.selection != nil
                     ? "selected excerpt · captured \(context.capturedAt.formatted(date: .omitted, time: .shortened))"

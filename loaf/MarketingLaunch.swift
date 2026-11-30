@@ -18,8 +18,10 @@ import WebKit
         weather.attribution = "Apple Weather"
         weather.attributionURL = URL(string: "https://weatherkit.apple.com/legal-attribution.html")!
         if let resources = Bundle.main.resourceURL {
-            weather.attributionMarkLight = NSImage(contentsOf: resources.appendingPathComponent("StudioFixtures/apple-weather-light.png"))
-            weather.attributionMarkDark = NSImage(contentsOf: resources.appendingPathComponent("StudioFixtures/apple-weather-dark.png"))
+            weather.attributionMarkLight = NSImage(
+                contentsOf: resources.appendingPathComponent("StudioFixtures/apple-weather-light.png"))
+            weather.attributionMarkDark = NSImage(
+                contentsOf: resources.appendingPathComponent("StudioFixtures/apple-weather-dark.png"))
         }
     }
 
@@ -70,7 +72,9 @@ import WebKit
             tab("Areal — Dinamo Typefaces", "https://abcdinamo.com/typefaces/areal", group: fonts.id),
             tab("WWDC26: What’s new in WebKit", "https://www.youtube.com/@AppleDeveloper", group: inspiration.id),
             tab("Awwwards - Website Awards", "https://www.awwwards.com/", group: inspiration.id),
-            tab("Human Interface Guidelines", "https://developer.apple.com/design/human-interface-guidelines/", group: inspiration.id),
+            tab(
+                "Human Interface Guidelines", "https://developer.apple.com/design/human-interface-guidelines/",
+                group: inspiration.id),
             tab("now - teenage engineering", "https://teenage.engineering/now", group: inspiration.id),
         ]
         let pins = [
@@ -125,7 +129,11 @@ import WebKit
             for await ready in application.$ready.values { if ready { break } }
 
             for _ in 0..<100 {
-                if application.windows.contains(where: { $0.tabs.contains(where: { $0.url?.host == "music.apple.com" }) }) { break }
+                if application.windows.contains(where: {
+                    $0.tabs.contains(where: { $0.url?.host == "music.apple.com" })
+                }) {
+                    break
+                }
                 try? await Task.sleep(for: .milliseconds(50))
             }
 
@@ -154,27 +162,29 @@ import WebKit
         }
     }
 
-
     private static func prepareCaptureMedia(in application: BrowserApplication) {
         guard isStudio else { return }
-        let artwork = "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/6b/d2/a9/6bd2a9ca-5983-a76a-1b80-eb6c339af755/26UMGIM78799.rgb.jpg/256x256bb.jpg"
+        let artwork =
+            "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/6b/d2/a9/6bd2a9ca-5983-a76a-1b80-eb6c339af755/26UMGIM78799.rgb.jpg/256x256bb.jpg"
         for window in application.windows {
             guard let tab = window.tabs.first(where: { $0.url?.host == "music.apple.com" }) else { continue }
             let fixture = """
-                if (document.querySelector('meta[name="loaf-studio-media"]')) {
-                    const audio=document.getElementById('studio-track');
-                    Object.defineProperties(audio, {
-                      currentSrc:{get:()=> 'https://music.apple.com/studio/someday'},
-                      currentTime:{get:()=>66,set:()=>{}}, duration:{get:()=>221}, paused:{get:()=>false}
-                    });
-                    navigator.mediaSession.metadata=new MediaMetadata({title:'Someday',artist:'Valley',album:'Someday - Single',
-                      artwork:[{src:'\(artwork)',sizes:'256x256',type:'image/jpeg'}]});
-                    audio.dispatchEvent(new Event('play'));
-                }
+                                if (document.querySelector('meta[name="loaf-studio-media"]')) {
+                                    const audio=document.getElementById('studio-track');
+                                    Object.defineProperties(audio, {
+                                      currentSrc:{get:()=> 'https://music.apple.com/studio/someday'},
+                                      currentTime:{get:()=>66,set:()=>{}}, duration:{get:()=>221}, paused:{get:()=>false}
+                                    });
+                                    navigator.mediaSession.metadata=new MediaMetadata({title:'Someday',artist:'Valley',album:'Someday - Single',
+                                      artwork:[{src:'\(artwork)',sizes:'256x256',type:'image/jpeg'}]});
+                                    audio.dispatchEvent(new Event('play'));
+                                }
                 """
-            tab.webView.configuration.userContentController.addUserScript(WKUserScript(
-                source: fixture, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
-            tab.webView.loadHTMLString("""
+            tab.webView.configuration.userContentController.addUserScript(
+                WKUserScript(
+                    source: fixture, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
+            tab.webView.loadHTMLString(
+                """
                 <!doctype html><meta name="viewport" content="width=device-width"><meta name="loaf-studio-media" content="silent-preview">
                 <title>Someday - Single - Album by Valley</title>
                 <style>body{font:16px -apple-system;background:#faf7f0;color:#6d5936;padding:64px}img{width:256px;border-radius:12px}p{opacity:.65}</style>

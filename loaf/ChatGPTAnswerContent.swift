@@ -153,6 +153,91 @@ enum ChatGPTAnswerContent {
         return result
     }
 
+    static func stableStreamingPrefix(_ text: String) -> String {
+        let chars = Array(text)
+        var stack: [(token: String, start: Int)] = []
+        var brackets: [Int] = []
+        var linkStart: Int?
+        var fence: Character?
+        var fenceLength = 0
+        var index = 0
+        var lineStart = true
+        while index < chars.count {
+            let char = chars[index]
+            if lineStart {
+                var first = index
+                while first < chars.count, first - index < 4, chars[first] == " " { first += 1 }
+                if first < chars.count, first - index <= 3, chars[first] == "`" || chars[first] == "~" {
+                    let marker = chars[first]
+                    var end = first
+                    while end < chars.count, chars[end] == marker { end += 1 }
+                    if end - first >= 3 {
+                        guard let newline = chars[end...].firstIndex(of: "\n") else {
+                            return String(chars.prefix(min(index, stack.first?.start ?? index)))
+                        }
+                        if fence == marker, end - first >= fenceLength {
+                            fence = nil
+                        } else if fence == nil {
+                            fence = marker
+                            fenceLength = end - first
+                        }
+                        index = newline + 1
+                        lineStart = true
+                        continue
+                    }
+                }
+            }
+            lineStart = char == "\n"
+            if fence != nil {
+                index += 1
+                continue
+            }
+            if char == "\\" {
+                index = min(chars.count, index + 2)
+                continue
+            }
+            if char == "`" || char == "*" || char == "_" || char == "~" {
+                var end = index + 1
+                while end < chars.count, chars[end] == char { end += 1 }
+                let token = String(chars[index..<end])
+                let before = index > 0 ? chars[index - 1] : nil
+                let after = end < chars.count ? chars[end] : nil
+                let inCode = stack.last?.token.first == "`"
+                if inCode && char != "`" {
+                    index = end
+                    continue
+                }
+                let intraword = char == "_" && before?.isLetter == true && after?.isLetter == true
+                let listMarker = lineStart || (index == 0 || chars[index - 1] == "\n")
+                if !intraword, !(char == "*" && token.count == 1 && listMarker && after == " "),
+                    char != "~" || token.count >= 2
+                {
+                    if stack.last?.token == token, before?.isWhitespace != true {
+                        stack.removeLast()
+                    } else if after?.isWhitespace != true {
+                        stack.append((token, index))
+                    }
+                }
+                index = end
+                continue
+            }
+            if stack.last?.token.first != "`" {
+                if char == "[" { brackets.append(index) }
+                if char == "]", let start = brackets.popLast() {
+                    if index + 1 >= chars.count {
+                        linkStart = start
+                    } else if chars[index + 1] == "(" {
+                        linkStart = start
+                    }
+                }
+                if char == ")", linkStart != nil { linkStart = nil }
+            }
+            index += 1
+        }
+        let cutoff = ([stack.first?.start, brackets.first, linkStart].compactMap { $0 }.min()) ?? chars.count
+        return String(chars.prefix(cutoff))
+    }
+
     static func balancedStreamingMarkdown(_ text: String) -> String {
         var result = text
         var stack: [String] = []
@@ -230,6 +315,29 @@ struct ChatGPTAnswerBody: View {
     var compact = false
     typealias Block = ChatGPTAnswerContent.Block
     @State private var icons: [String: NSImage] = [:]
+    @State private var displayedText = ""
+    @State private var latestText = ""
+    @State private var revealTask: Task<Void, Never>?
+    private var presentedTurn: ChatTurn {
+        var value = turn
+        value.text = displayedText
+        return value
+    }
+    private func stageText() {
+        latestText = turn.text
+        if turn.complete || turn.error != nil {
+            revealTask?.cancel()
+            revealTask = nil
+            displayedText = turn.complete ? turn.text : ChatGPTAnswerContent.stableStreamingPrefix(turn.text)
+            return
+        }
+        guard revealTask == nil else { return }
+        revealTask = Task { @MainActor in
+            do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+            displayedText = ChatGPTAnswerContent.stableStreamingPrefix(latestText)
+            revealTask = nil
+        }
+    }
     private var privateID: UUID? { store.profile.privateMode ? store.selectedProfileID : nil }
     private var iconIdentity: String {
         (privateID?.uuidString ?? "normal")
@@ -239,7 +347,7 @@ struct ChatGPTAnswerBody: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            ForEach(Self.blocks(turn), id: \.start) { block in
+            ForEach(Self.blocks(presentedTurn), id: \.start) { block in
                 if case .code = block.style {
                     ChatGPTCodeSnippet(code: block.raw, language: block.language ?? "")
                 } else {
@@ -256,6 +364,14 @@ struct ChatGPTAnswerBody: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .onAppear { stageText() }
+        .onChange(of: turn.text) { _, _ in stageText() }
+        .onChange(of: turn.complete) { _, _ in stageText() }
+        .onChange(of: turn.error) { _, _ in stageText() }
+        .onDisappear {
+            revealTask?.cancel()
+            revealTask = nil
+        }
         .task(id: iconIdentity) {
             icons = [:]
             var seen = Set<String>()

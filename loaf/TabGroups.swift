@@ -545,10 +545,6 @@ struct TabGroupRow: View {
                 Color.primary.opacity(store.draggedGroupTargetID == group.id ? 0.14 : hovered ? 0.06 : 0.025),
                 in: RoundedRectangle(cornerRadius: 8)
             )
-            .overlay {
-                RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
-                    .allowsHitTesting(false)
-            }
             .opacity(store.draggedFolderID == group.id ? 0.5 : 1).onHover { hovered = $0 }
             .background(TabHoverAnchor(group: group, store: store))
             .accessibilityElement(children: .contain).accessibilityLabel(group.name)
@@ -577,10 +573,13 @@ private struct TabGroupStylePicker: View {
                     Button {
                         store.updateGroup(group.id) { $0.color = index }
                     } label: {
-                        Circle().fill(store.profile.privateMode ? profileTint(store.profile) : profileTint(index)).frame(
-                            width: 22, height: 22
-                        ).overlay(
-                            Circle().strokeBorder(Color.primary.opacity(group.color == index ? 0.7 : 0), lineWidth: 2)
+                        Circle().fill(store.profile.privateMode ? profileTint(store.profile) : profileTint(index))
+                            .frame(
+                                width: 22, height: 22
+                            ).overlay(
+                                Circle().strokeBorder(
+                                    Color.primary.opacity(group.color == index ? 0.7 : 0), lineWidth: 2
+                                )
                                 .padding(3))
                     }.buttonStyle(.plain).accessibilityLabel(
                         ["lime", "amber", "blue", "rose", "mint", "violet"][index])

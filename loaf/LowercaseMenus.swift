@@ -8,6 +8,7 @@ import WebKit
     private static var trackingObserver: NSObjectProtocol?
     private static var mutationObservers: [NSObjectProtocol] = []
     private static var normalizing = false
+    private static var pendingMenus = Set<ObjectIdentifier>()
     private static var capitalizationEnabled: () -> Bool = { true }
     private static var originalTitleKey: UInt8 = 0
     private static var displayedTitleKey: UInt8 = 0
@@ -33,6 +34,8 @@ import WebKit
             }
         }
         installed = true
+        SearchableContextMenus.install()
+        SelectedValuePickerSizing.install()
         trackingObserver = NotificationCenter.default.addObserver(
             forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main
         ) { note in
@@ -44,11 +47,15 @@ import WebKit
             mutationObservers.append(
                 NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { note in
                     MainActor.assumeIsolated {
-                        guard !normalizing, let menu = note.object as? NSMenu, isApplicationMenu(menu),
-                            let index = note.userInfo?["NSMenuItemIndex"] as? Int,
-                            index >= 0, index < menu.numberOfItems, let item = menu.item(at: index)
-                        else { return }
-                        normalize(item)
+                        guard !normalizing, let menu = note.object as? NSMenu, isApplicationMenu(menu) else { return }
+                        let identity = ObjectIdentifier(menu)
+                        guard pendingMenus.insert(identity).inserted else { return }
+
+                        DispatchQueue.main.async { [weak menu] in
+                            pendingMenus.remove(identity)
+                            guard let menu, isApplicationMenu(menu) else { return }
+                            normalize(menu)
+                        }
                     }
                 })
         }
@@ -75,6 +82,8 @@ import WebKit
         }
         if item.identifier?.rawValue == "loaf.applicationMenu" {
             if item.title != "loaf" { item.title = "loaf" }
+
+            normalizeAttributedTitle(item, to: "loaf")
             if item.submenu?.title != "loaf" { item.submenu?.title = "loaf" }
             if let submenu = item.submenu { normalize(submenu) }
             return
@@ -90,15 +99,18 @@ import WebKit
             : item.menu.map(isApplicationMenu) == true ? original.lowercased(with: Locale.current) : original
         if item.title != title { item.title = title }
         objc_setAssociatedObject(item, &displayedTitleKey, title, .OBJC_ASSOCIATION_COPY_NONATOMIC)
-        if let attributed = item.attributedTitle, attributed.string != title {
-            let updated = NSMutableAttributedString(attributedString: attributed)
-            updated.mutableString.setString(title)
-            item.attributedTitle = updated
-        }
+        normalizeAttributedTitle(item, to: title)
         if let submenu = item.submenu {
             if submenu.title != title { submenu.title = title }
             normalize(submenu)
         }
+    }
+
+    private static func normalizeAttributedTitle(_ item: NSMenuItem, to title: String) {
+        guard let attributed = item.attributedTitle, attributed.string != title else { return }
+        let updated = NSMutableAttributedString(attributedString: attributed)
+        updated.mutableString.setString(title)
+        item.attributedTitle = updated
     }
 
     private static func isApplicationMenu(_ menu: NSMenu) -> Bool {
@@ -200,6 +212,7 @@ extension NSMenuItem {
     private var applicationMenu: NSMenu?
     private var baseItems: [NSMenuItem] = []
     private var mainMenuObservation: NSKeyValueObservation?
+    private var applicationMenuTitleObservation: NSKeyValueObservation?
     private var restoringMainMenu = false
     private let bookmarks = NSMenu(title: "Bookmarks")
     private let history = NSMenu(title: "history")
@@ -247,6 +260,9 @@ extension NSMenuItem {
         LowercaseMenus.install()
         LowercaseMenus.configure(capitalizationEnabled: { [weak coordinator] in
             coordinator?.application.preferences.capitalizeMenus != false
+        })
+        SearchableContextMenus.configure(enabled: { [weak coordinator] in
+            coordinator?.application.preferences.searchableContextMenus != false
         })
         guard mainMenu == nil else {
             restoreMainMenu()
@@ -392,6 +408,9 @@ extension NSMenuItem {
         LowercaseMenus.normalize(main)
         mainMenu = main
         baseItems = main.items
+        applicationMenuTitleObservation = app.observe(\.title, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor [weak self] in self?.scheduleRefresh() }
+        }
 
         restoreMainMenu()
         mainMenuObservation = NSApp.observe(\.mainMenu, options: [.new]) { [weak self] _, _ in

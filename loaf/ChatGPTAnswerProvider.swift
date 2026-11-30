@@ -142,7 +142,8 @@ import Foundation
                 else {
                     throw ChatGPTFailure.interrupted
                 }
-                var result: Any = "Invalid or unavailable tool call. Check the tool name and required arguments; continue from existing evidence if unavailable."
+                var result: Any =
+                    "Invalid or unavailable tool call. Check the tool name and required arguments; continue from existing evidence if unavailable."
                 if !usedCapture, let capturePage, let reason = Self.captureReason(call) {
                     usedCapture = true
                     if let capture = try await capturePage(reason) {
@@ -193,6 +194,7 @@ import Foundation
         update: @escaping (ChatGPTStreamUpdate) -> Void
     ) async throws {
         let (bytes, response) = try await account.session.bytes(for: request)
+        defer { bytes.task.cancel() }
         guard let response = response as? HTTPURLResponse else { throw ChatGPTFailure.interrupted }
         if !(200..<300).contains(response.statusCode) {
             var body = Data()
@@ -212,8 +214,14 @@ import Foundation
             throw ChatGPTFailure.interrupted
         }
         do {
-            try await ChatGPTStream.consume(bytes, requiresWebSearch: false, allowsFunctionCalls: allowsFunctionCalls) {
-                snapshot in update(snapshot)
+            try await withTaskCancellationHandler {
+                try await ChatGPTStream.consume(
+                    bytes, requiresWebSearch: false, allowsFunctionCalls: allowsFunctionCalls
+                ) {
+                    snapshot in update(snapshot)
+                }
+            } onCancel: {
+                bytes.task.cancel()
             }
         } catch let failure as ChatGPTFailure {
             if case .remote(let status, let code, let param, _) = failure {

@@ -78,6 +78,7 @@ nonisolated struct SavedChat: Codable, Identifiable, Sendable {
             var portable = chat
             for index in portable.turns.indices {
                 portable.turns[index].images = []
+                portable.turns[index].documents = nil
                 portable.turns[index].capture = nil
                 portable.turns[index].accountID = nil
             }
@@ -112,6 +113,7 @@ nonisolated struct SavedChat: Codable, Identifiable, Sendable {
                     if let previous = local.turns.first(where: { $0.id == chat.turns[index].id }) {
                         chat.turns[index].accountID = previous.accountID
                         chat.turns[index].images = previous.images
+                        chat.turns[index].documents = previous.documents
                         chat.turns[index].capture = previous.capture
                     }
                 }

@@ -83,6 +83,9 @@ enum SettingsSearch {
             id: "sidebar-only-chrome", section: "appearance", title: "sidebar-only titlebar",
             keywords: "hide titlebar toolbar traffic lights gray grey dots window controls hover"),
         .init(
+            id: "searchable-context-menus", section: "advanced", title: "searchable context menus",
+            keywords: "right click search filter actions menu"),
+        .init(
             id: "capitalize-menus", section: "advanced", title: "capitalize menu labels",
             keywords: "context menus menu bar uppercase lowercase title case normal capitalization"),
         .init(
@@ -115,6 +118,9 @@ enum SettingsSearch {
             id: "ai-features", section: "intelligence", title: "intelligence features and answer provider",
             keywords:
                 "ai artificial intelligence apple intelligence chatgpt claude local on device ask loaf disable models"),
+        .init(
+            id: "default-ai-model", section: "intelligence", title: "default AI provider, model and thinking effort",
+            keywords: "default intelligence models reasoning inherited quick search chat"),
         .init(
             id: "quick-search-model", section: "intelligence", title: "quick search provider and model",
             keywords: "automatic apple intelligence chatgpt claude fast thinking ai"),

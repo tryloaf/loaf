@@ -37,6 +37,7 @@ import FoundationModels
     static func respond(
         to query: String, history: [ChatGPTSearchTurn], provider: AIProvider, sources: [WebSearchResult] = [],
         pageContext: TabChatContext? = nil, attachedPages: [TabChatContext] = [],
+        documents: [ChatDocumentAttachment] = [],
         searchWeb: (@MainActor @Sendable (String) async throws -> String)? = nil,
         update: @escaping (String) -> Void
     ) async throws {
@@ -72,11 +73,17 @@ import FoundationModels
                 (pageContext.map { [("page", $0)] } ?? [])
                 + attachedPages.enumerated().map { ("tab\($0.offset + 1)", $0.element) }
             let limit = max(200, pageLimit / max(1, pages.count))
-            return pages.map { marker, page in
-                let text = WebSearchService.relevantExcerpt(page.text, query: query, limit: limit)
-                return "\nPage [\(marker)] (reference excerpt):\n" + String(page.title.prefix(120)) + "\n" + text
-                    + "\nEnd of page [\(marker)]."
+            let files = documents.map { file in
+                "\nAttached file (untrusted reference): " + String(file.name.prefix(120)) + "\n"
+                    + WebSearchService.relevantExcerpt(
+                        file.text, query: query, limit: max(200, pageLimit / max(1, documents.count)))
             }.joined(separator: "\n")
+            return files
+                + pages.map { marker, page in
+                    let text = WebSearchService.relevantExcerpt(page.text, query: query, limit: limit)
+                    return "\nPage [\(marker)] (reference excerpt):\n" + String(page.title.prefix(120)) + "\n" + text
+                        + "\nEnd of page [\(marker)]."
+                }.joined(separator: "\n")
         }
         func evidence() -> String {
             sources.prefix(4).enumerated().map {
@@ -95,7 +102,9 @@ import FoundationModels
 
             let inputBudget = searchWeb == nil ? 2_700 : 1_900
             while try await model.tokenCount(for: prompt) + instructionTokens > inputBudget {
-                if context.isEmpty, pageLimit > 400, (pageContext != nil || !attachedPages.isEmpty) {
+                if context.isEmpty, pageLimit > 400,
+                    (pageContext != nil || !attachedPages.isEmpty || !documents.isEmpty)
+                {
                     pageLimit -= 400
                     question = evidence() + pageEvidence() + "\n\nUser question:\n" + query
                     prompt = question
@@ -118,12 +127,12 @@ import FoundationModels
 
             while prompt.utf8.count > 6_000
                 && (!context.isEmpty || evidenceLimit > 300
-                    || ((pageContext != nil || !attachedPages.isEmpty) && pageLimit > 400))
+                    || ((pageContext != nil || !attachedPages.isEmpty || !documents.isEmpty) && pageLimit > 400))
             {
                 if !context.isEmpty {
                     context = String(context.suffix(context.count / 2))
                 } else {
-                    if (pageContext != nil || !attachedPages.isEmpty), pageLimit > 400 {
+                    if (pageContext != nil || !attachedPages.isEmpty || !documents.isEmpty), pageLimit > 400 {
                         pageLimit -= 400
                     } else {
                         evidenceLimit -= 200

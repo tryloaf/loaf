@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ChatComposerSurface<Content: View>: View {
     var focused: Bool
@@ -9,13 +10,13 @@ struct ChatComposerSurface<Content: View>: View {
 
     var body: some View {
         content
-            .padding(12)
+            .padding(9)
             .background(
                 scheme == .dark ? Color(white: 0.145) : .white,
-                in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
             )
             .overlay {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(Color.primary.opacity(focused ? 0.22 : 0.09))
             }
             .shadow(color: .black.opacity(scheme == .dark ? 0.12 : 0.035), radius: 8, y: 3)
@@ -51,7 +52,7 @@ struct ChatRemoveButton: View {
     var body: some View {
         Button(action: action) {
             GolzheimIcon(icon: .close, size: 11, weight: 240)
-                .frame(width: 24, height: 24)
+                .frame(width: 18, height: 18)
         }
         .buttonStyle(ChatRemoveButtonStyle())
         .accessibilityLabel(label)
@@ -66,9 +67,9 @@ private struct ChatRemoveButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(hovered ? Color.white : Color.red)
+            .foregroundStyle(hovered ? Color.primary : Color.secondary)
             .background(
-                Color.red.opacity(hovered ? 0.9 : 0.10), in: RoundedRectangle(cornerRadius: 5, style: .continuous)
+                Color.primary.opacity(hovered ? 0.09 : 0), in: RoundedRectangle(cornerRadius: 5, style: .continuous)
             )
             .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
             .opacity(!enabled ? 0.4 : configuration.isPressed ? 0.7 : 1)
@@ -89,11 +90,11 @@ struct ChatAttachmentRow: View {
     let remove: () -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             if let preview {
                 Button(action: preview) { attachmentLabel }
                     .buttonStyle(.plain)
-                    .help("preview the page text shared with this chat")
+                    .help("preview this attachment")
                     .accessibilityLabel("preview " + title)
             } else {
                 attachmentLabel
@@ -101,12 +102,8 @@ struct ChatAttachmentRow: View {
             ChatRemoveButton(label: removeLabel, help: removeHelp, action: remove)
                 .disabled(!canRemove)
         }
-        .padding(5)
-        .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.045))
-        }
+        .padding(.horizontal, 6).padding(.vertical, 4)
+        .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
     }
 
     private var attachmentLabel: some View {
@@ -120,16 +117,13 @@ struct ChatAttachmentRow: View {
                         .background(Color.primary.opacity(0.045))
                 }
             }
-            .frame(width: 24, height: 24)
+            .frame(width: 18, height: 18)
             .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
             .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(.primary)
-                    .lineLimit(1).truncationMode(.middle)
-                Text(detail).font(.system(size: 10)).foregroundStyle(.secondary)
-                    .lineLimit(1).truncationMode(.middle)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(title).font(.system(size: 11)).foregroundStyle(.secondary)
+                .lineLimit(1).truncationMode(.middle).help(detail)
+                .accessibilityLabel(title + ", " + detail)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .contentShape(Rectangle())
     }
@@ -150,7 +144,7 @@ struct ChatAttachmentList<Content: View>: View {
                 .scrollIndicators(.hidden)
                 .scrollBounceBehavior(.basedOnSize)
             }
-            .frame(height: 144)
+            .frame(height: 96)
         }
     }
 }
@@ -192,11 +186,13 @@ struct ChatModelMenu: View {
     var automatic = false
     var selectAutomatic: (() -> Void)?
     var changeModel: ((AIProvider, String) -> Void)?
+    var reasoningEffort: String?
+    var changeReasoningEffort: ((String?) -> Void)?
 
     var body: some View {
         Menu {
             if let selectAutomatic {
-                Button("automatic · prefer Apple Intelligence", action: selectAutomatic)
+                Button("use default", action: selectAutomatic)
                 Divider()
             }
             if account.connected {
@@ -248,12 +244,22 @@ struct ChatModelMenu: View {
             {
                 Divider()
                 Menu("thinking effort") {
-                    Button("automatic") { account.reasoningEffort = nil }
+                    Button("model default") {
+                        if let changeReasoningEffort {
+                            changeReasoningEffort("model-default")
+                        } else {
+                            account.reasoningEffort = nil
+                        }
+                    }
                     ForEach(model.reasoningEfforts, id: \.self) { effort in
                         Button {
-                            account.reasoningEffort = effort
+                            if let changeReasoningEffort {
+                                changeReasoningEffort(effort)
+                            } else {
+                                account.reasoningEffort = effort
+                            }
                         } label: {
-                            if account.reasoningEffort == effort {
+                            if (reasoningEffort ?? account.reasoningEffort) == effort {
                                 Label(effort, systemImage: "checkmark")
                             } else {
                                 Text(effort)
@@ -297,7 +303,13 @@ struct ChatDraftEditor: NSViewRepresentable {
     let placeholder: String
     @Binding var focused: Bool
     var enabled = true
+    var acceptFiles: (([URL]) -> Void)? = nil
     let submit: () -> Void
+
+    static let font = NSFont.systemFont(ofSize: 13)
+    static var lineHeight: CGFloat { ceil(NSLayoutManager().defaultLineHeight(for: font)) }
+    static var maximumHeight: CGFloat { lineHeight * 5 + 6 }
+    static var minimumHeight: CGFloat { lineHeight + 6 }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> NSScrollView {
@@ -305,10 +317,10 @@ struct ChatDraftEditor: NSViewRepresentable {
         view.delegate = context.coordinator
         view.drawsBackground = false
         view.isRichText = false
-        view.font = .systemFont(ofSize: 14)
+        view.font = Self.font
         view.textColor = .labelColor
         view.insertionPointColor = .labelColor
-        view.textContainerInset = NSSize(width: 2, height: 5)
+        view.textContainerInset = NSSize(width: 2, height: 3)
         view.textContainer?.lineFragmentPadding = 0
         view.textContainer?.widthTracksTextView = false
         view.isHorizontallyResizable = false
@@ -318,7 +330,9 @@ struct ChatDraftEditor: NSViewRepresentable {
         let scroll = DraftScrollView()
         scroll.drawsBackground = false
         scroll.borderType = .noBorder
-        scroll.hasVerticalScroller = true
+        scroll.hasVerticalScroller = false
+        scroll.verticalScrollElasticity = .none
+        scroll.horizontalScrollElasticity = .none
         scroll.autohidesScrollers = true
         scroll.scrollerStyle = .overlay
         scroll.documentView = view
@@ -334,6 +348,7 @@ struct ChatDraftEditor: NSViewRepresentable {
         view.placeholder = placeholder
         view.isEditable = enabled
         view.submit = submit
+        view.acceptFiles = acceptFiles
         view.focusChanged = { [weak coordinator = context.coordinator] value in
             DispatchQueue.main.async { coordinator?.parent.focused = value }
         }
@@ -352,7 +367,7 @@ struct ChatDraftEditor: NSViewRepresentable {
         let proposedWidth = proposal.width ?? 300
         let width = proposedWidth.isFinite ? max(1, proposedWidth) : 300
         let height = context.coordinator.measure(text, width: width)
-        return .init(width: width, height: min(132, height))
+        return .init(width: width, height: min(Self.maximumHeight, height))
     }
     final class DraftScrollView: NSScrollView {
         override func layout() {
@@ -364,8 +379,18 @@ struct ChatDraftEditor: NSViewRepresentable {
             container.containerSize = .init(width: max(1, width - 4), height: .greatestFiniteMagnitude)
             manager.ensureLayout(for: container)
             let bottom = max(manager.usedRect(for: container).maxY, manager.extraLineFragmentRect.maxY)
-            let size = NSSize(width: width, height: max(48, ceil(bottom) + 10))
+            let contentHeight = max(ChatDraftEditor.minimumHeight, ceil(bottom) + 6)
+            let overflows = contentHeight > contentView.bounds.height + 0.5
+            hasVerticalScroller = overflows
+            let size = NSSize(width: width, height: max(contentView.bounds.height, contentHeight))
             if view.frame.size != size { view.setFrameSize(size) }
+            if !overflows, contentView.bounds.origin != .zero {
+                contentView.scroll(to: .zero)
+                reflectScrolledClipView(contentView)
+            }
+        }
+        override func scrollWheel(with event: NSEvent) {
+            if hasVerticalScroller { super.scrollWheel(with: event) } else { nextResponder?.scrollWheel(with: event) }
         }
     }
 
@@ -384,14 +409,14 @@ struct ChatDraftEditor: NSViewRepresentable {
         func measure(_ text: String, width: CGFloat) -> CGFloat {
             if measurementStorage.string != text {
                 measurementStorage.setAttributedString(
-                    NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 14)]))
+                    NSAttributedString(string: text, attributes: [.font: ChatDraftEditor.font]))
             }
             measurementContainer.containerSize = .init(width: max(1, width - 4), height: .greatestFiniteMagnitude)
             measurementManager.ensureLayout(for: measurementContainer)
             let bottom = max(
                 measurementManager.usedRect(for: measurementContainer).maxY,
                 measurementManager.extraLineFragmentRect.maxY)
-            return max(48, ceil(bottom) + 10)
+            return max(ChatDraftEditor.minimumHeight, ceil(bottom) + 6)
         }
         func textDidChange(_ notification: Notification) {
             guard let view = notification.object as? DraftTextView else { return }
@@ -404,8 +429,38 @@ struct ChatDraftEditor: NSViewRepresentable {
     }
     final class DraftTextView: NSTextView {
         var placeholder = ""
+        var acceptFiles: (([URL]) -> Void)?
         var submit: (() -> Void)?
         var focusChanged: ((Bool) -> Void)?
+        private func fileURLs(_ pasteboard: NSPasteboard) -> [URL]? {
+            guard pasteboard.types?.contains(.fileURL) == true else { return nil }
+            return
+                (pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL])
+                ?? []
+        }
+        override func readSelection(from pasteboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+            if let urls = fileURLs(pasteboard) {
+                if isEditable { acceptFiles?(urls) }
+                return true
+            }
+            return super.readSelection(from: pasteboard, type: type)
+        }
+        override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+            if fileURLs(sender.draggingPasteboard) != nil { return isEditable && acceptFiles != nil ? .copy : [] }
+            return super.draggingEntered(sender)
+        }
+        override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation { draggingEntered(sender) }
+        override func prepareForDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+            if fileURLs(sender.draggingPasteboard) != nil { return isEditable && acceptFiles != nil }
+            return super.prepareForDragOperation(sender)
+        }
+        override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+            if let urls = fileURLs(sender.draggingPasteboard) {
+                if isEditable { acceptFiles?(urls) }
+                return true
+            }
+            return super.performDragOperation(sender)
+        }
         override func becomeFirstResponder() -> Bool {
             let accepted = super.becomeFirstResponder()
             if accepted { focusChanged?(true) }
@@ -434,7 +489,7 @@ struct ChatDraftEditor: NSViewRepresentable {
             super.draw(dirtyRect)
             if string.isEmpty {
                 (placeholder as NSString).draw(
-                    at: .init(x: 2, y: 5),
+                    at: .init(x: 2, y: 3),
                     withAttributes: [
                         .font: font ?? NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.placeholderTextColor,
                     ])

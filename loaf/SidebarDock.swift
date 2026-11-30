@@ -3,10 +3,10 @@ import QuartzCore
 import SwiftUI
 
 enum SidebarMotion {
-    static let duration = 0.26
-    static let snapshotFade = 0.16
+    static let duration = 0.30
+    static let snapshotFade = 0.08
     static var pageTiming: CAMediaTimingFunction {
-        CAMediaTimingFunction(name: .easeInEaseOut)
+        CAMediaTimingFunction(controlPoints: 0.22, 0.78, 0.25, 1)
     }
 }
 
@@ -29,11 +29,6 @@ struct SidebarDockPane: View {
         SidebarContentSurface(store: store, floating: floating, scheme: scheme)
             .frame(width: store.preferences.sidebarWidth - (floating ? 6 : 0))
             .fixedSize(horizontal: true, vertical: false)
-            .overlay {
-                RoundedRectangle(cornerRadius: floating ? 13 : 0, style: .continuous).strokeBorder(
-                    Color.primary.opacity(floating ? 0.12 : 0), lineWidth: 1
-                ).allowsHitTesting(false)
-            }
             .shadow(color: .black.opacity(floating ? 0.18 : 0), radius: 12, x: 3, y: 3)
             .padding(floating ? 3 : 0)
             .environment(\.colorScheme, scheme)
@@ -223,8 +218,9 @@ struct SidebarDockHost: NSViewRepresentable {
             stopMotion()
             targetX = destination
             guard !hostedSidebar.isHidden || shown, laidOut, window != nil, !reduceMotion,
-                abs((displayedPosition?.x ?? hostedSidebar.frame.minX)
-                    - (hostedSidebar.layer?.anchorPoint.x ?? 0) * hostedSidebar.frame.width - destination)
+                abs(
+                    (displayedPosition?.x ?? hostedSidebar.frame.minX)
+                        - (hostedSidebar.layer?.anchorPoint.x ?? 0) * hostedSidebar.frame.width - destination)
                     > 0.01
             else {
                 position(destination)
