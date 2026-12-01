@@ -14,6 +14,7 @@ nonisolated enum NavigationHistoryLayout {
     @Published private(set) var expanded = false
     private var horizontal: CGFloat = 0
     private var dismissed = false
+    var onExpand: (() -> Void)?
     private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     func appear() {
         guard !dismissed, !visible else { return }
@@ -21,10 +22,14 @@ nonisolated enum NavigationHistoryLayout {
     }
     func disappear() {
         dismissed = true
-        withAnimation(.easeIn(duration: 0.16)) { visible = false; drift = 0 }
+        withAnimation(.easeIn(duration: 0.16)) {
+            visible = false
+            drift = 0
+        }
     }
     func expand() {
         guard !dismissed, !expanded else { return }
+        onExpand?()
         withAnimation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.88)) {
             expanded = true
         }
@@ -81,10 +86,19 @@ nonisolated enum NavigationHistoryDetents {
     var centered: Bool { abs(position - CGFloat(index)) < 0.025 }
     var choose: (() -> Void)?
     var dismiss: (() -> Void)?
+    private var announcedAppearance = false
     init(tab: BrowserTab, entries: [WKBackForwardListItem], backward: Bool, preview: Bool = false) {
-        self.tab = tab; self.entries = entries; self.backward = backward
+        self.tab = tab
+        self.entries = entries
+        self.backward = backward
         browsing = !preview
         if !preview { motion.expand() }
+        motion.onExpand = { [weak self] in self?.announceAppearance() }
+    }
+    func announceAppearance() {
+        guard !announcedAppearance else { return }
+        announcedAppearance = true
+        LoafHaptics.perform(.levelChange, enabled: tab?.store?.preferences.haptics != false)
     }
     func move(by delta: Int) {
         guard !entries.isEmpty else { return }
@@ -95,10 +109,14 @@ nonisolated enum NavigationHistoryDetents {
         LoafHaptics.perform(enabled: tab?.store?.preferences.haptics != false)
     }
     @discardableResult func scrub(_ delta: CGFloat, ended: Bool = false) -> Bool {
-        if ended { pull = 0; return false }
+        if ended {
+            pull = 0
+            return false
+        }
         guard delta.isFinite, !entries.isEmpty else { return false }
         let previous = index
-        let nextPosition = min(CGFloat(entries.count - 1), max(0, CGFloat(index) + pull - delta / NavigationHistoryDetents.pointsPerItem))
+        let nextPosition = min(
+            CGFloat(entries.count - 1), max(0, CGFloat(index) + pull - delta / NavigationHistoryDetents.pointsPerItem))
         let nextIndex = Int(nextPosition.rounded())
         if nextIndex != index {
             index = nextIndex
@@ -126,7 +144,8 @@ nonisolated enum NavigationHistoryDetents {
         override var canBecomeMain: Bool { false }
     }
     let selection: NavigationHistorySelection
-    private let panel = HistoryPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    private let panel = HistoryPanel(
+        contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     private var observations = Set<AnyCancellable>()
     private var outsideMonitor: Any?
     private var scrollEnd: Task<Void, Never>?
@@ -149,7 +168,8 @@ nonisolated enum NavigationHistoryDetents {
         panel.hidesOnDeactivate = true
         panel.acceptsMouseMovedEvents = true
         panel.collectionBehavior = [.fullScreenAuxiliary]
-        tab.$isDisposed.dropFirst().sink { [weak self] disposed in if disposed { self?.close(restoreFocus: false) } }.store(in: &observations)
+        tab.$isDisposed.dropFirst().sink { [weak self] disposed in if disposed { self?.close(restoreFocus: false) } }
+            .store(in: &observations)
         tab.store?.objectWillChange.sink { [weak self, weak tab] in
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -182,7 +202,8 @@ nonisolated enum NavigationHistoryDetents {
         parent = window
         previousResponder = window.firstResponder
         panel.appearance = anchor.effectiveAppearance
-        let size = host?.frame.size ?? NSSize(width: NavigationHistoryLayout.width, height: NavigationHistoryLayout.height)
+        let size =
+            host?.frame.size ?? NSSize(width: NavigationHistoryLayout.width, height: NavigationHistoryLayout.height)
         let host = host ?? makeHost(appearance: anchor.effectiveAppearance)
         host.interactive = true
         selection.browsing = true
@@ -190,10 +211,17 @@ nonisolated enum NavigationHistoryDetents {
         host.scrolled = { [weak self] event in
             guard let self, event.momentumPhase.isEmpty else { return }
             self.scrollEnd?.cancel()
-            if event.phase.contains(.ended) || event.phase.contains(.cancelled) { self.settleScroll(); return }
+            if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
+                self.settleScroll()
+                return
+            }
             let factor: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 4
-            if self.scrub(horizontal: event.scrollingDeltaX * factor,
-                vertical: event.scrollingDeltaY * factor) == .dismissed { return }
+            if self.scrub(
+                horizontal: event.scrollingDeltaX * factor,
+                vertical: event.scrollingDeltaY * factor) == .dismissed
+            {
+                return
+            }
             if event.phase.isEmpty {
                 self.scrollEnd = Task { @MainActor [weak self] in
                     try? await Task.sleep(for: .milliseconds(120))
@@ -209,7 +237,8 @@ nonisolated enum NavigationHistoryDetents {
         let screen = window.screen?.visibleFrame ?? point
         var y = rect == nil ? point.minY - 6 - size.height : point.midY - size.height / 2
         if y < screen.minY + 8, point.maxY + 6 + size.height <= screen.maxY - 8 { y = point.maxY + 6 }
-        let frame = NSRect(x: max(screen.minX + 8, min(point.midX - size.width / 2, screen.maxX - size.width - 8)),
+        let frame = NSRect(
+            x: max(screen.minX + 8, min(point.midX - size.width / 2, screen.maxX - size.width - 8)),
             y: max(screen.minY + 8, min(y, screen.maxY - size.height - 8)), width: size.width, height: size.height)
         panel.setFrame(frame, display: false)
         for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification, NSWindow.willCloseNotification] {
@@ -220,7 +249,8 @@ nonisolated enum NavigationHistoryDetents {
         NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification).sink { [weak self] _ in
             self?.close(restoreFocus: false)
         }.store(in: &observations)
-        outsideMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] event in
+        outsideMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown])
+        { [weak self] event in
             MainActor.assumeIsolated {
                 if let self, event.window !== self.panel { self.close(restoreFocus: false) }
             }
@@ -229,6 +259,7 @@ nonisolated enum NavigationHistoryDetents {
         window.addChildWindow(panel, ordered: .above)
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(host)
+        if panel.isVisible { selection.announceAppearance() }
     }
     func close(restoreFocus: Bool = true) {
         guard !closed else { return }
@@ -264,7 +295,8 @@ nonisolated enum NavigationHistoryDetents {
         guard !closed else { return }
         dismissIntent = NavigationPickerDismissIntent()
         selection.motion.settle()
-        let motion: Animation? = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let motion: Animation? =
+            NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             ? nil : .spring(response: 0.24, dampingFraction: 0.94)
         withAnimation(motion) { selection.scrub(0, ended: true) }
     }
@@ -277,14 +309,18 @@ nonisolated enum NavigationHistoryDetents {
             close()
             return .dismissed
         }
-        let animation: Animation? = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let animation: Animation? =
+            NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             ? nil : .interactiveSpring(response: 0.16, dampingFraction: 1, blendDuration: 0.04)
         let changed = withAnimation(animation) { selection.scrub(vertical) }
         return changed ? .changed : .unchanged
     }
     func chooseSelection() {
         guard !closed else { return }
-        guard let tab = selection.tab, selection.entries.indices.contains(selection.index) else { close(); return }
+        guard let tab = selection.tab, selection.entries.indices.contains(selection.index) else {
+            close()
+            return
+        }
         NavigationHistory.go(tab, to: selection.entries[selection.index])
         close()
     }
@@ -328,8 +364,11 @@ struct NavigationDestinationPill: View, Animatable {
             .frame(width: revealedWidth, alignment: edge)
             .background {
                 ZStack {
-                    if reduceTransparency { Capsule().fill(Color(nsColor: .windowBackgroundColor)) }
-                    else { Capsule().fill(.regularMaterial) }
+                    if reduceTransparency {
+                        Capsule().fill(Color(nsColor: .windowBackgroundColor))
+                    } else {
+                        Capsule().fill(.regularMaterial)
+                    }
                     Capsule().fill(Color.primary.opacity(0.12))
                         .padding(4)
                         .opacity(highlighted ? 1 : 0)
@@ -354,15 +393,20 @@ struct NavigationDestinationPill: View, Animatable {
                     let distance = CGFloat(index) - position
                     let angle = Double(distance) * 14
                     let radians = angle * .pi / 180
-                    NavigationDestinationContent(entry: historyEntries[index], backward: backward, store: store,
-                        positionLabel: "\(index + 1) / \(historyEntries.count)")
-                        .rotationEffect(.degrees(backward ? angle : -angle))
-                        .offset(x: (backward ? -1 : 1) * (1 - cos(radians)) * 300,
-                            y: sin(radians) * 300)
-                        .opacity(max(0, 1 - abs(distance)))
+                    NavigationDestinationContent(
+                        entry: historyEntries[index], backward: backward, store: store,
+                        positionLabel: "\(index + 1) / \(historyEntries.count)"
+                    )
+                    .rotationEffect(.degrees(backward ? angle : -angle))
+                    .offset(
+                        x: (backward ? -1 : 1) * (1 - cos(radians)) * 300,
+                        y: sin(radians) * 300
+                    )
+                    .opacity(max(0, 1 - abs(distance)))
                 }
             } else {
-                NavigationDestinationContent(entry: entry, backward: backward, store: store,
+                NavigationDestinationContent(
+                    entry: entry, backward: backward, store: store,
                     positionLabel: positionLabel)
             }
         }.frame(maxWidth: .infinity).frame(height: 56).clipped()
@@ -377,11 +421,15 @@ private struct NavigationDestinationContent: View {
     var body: some View {
         HStack(spacing: 10) {
             if let entry, let store {
-                if let image = store.application.favicons.cachedImage(for: entry.url,
-                    privateID: store.profile.privateMode ? store.selectedProfileID : nil) {
+                if let image = store.application.favicons.cachedImage(
+                    for: entry.url,
+                    privateID: store.profile.privateMode ? store.selectedProfileID : nil)
+                {
                     Image(nsImage: image).resizable().scaledToFit().frame(width: 20, height: 20)
                         .clipShape(RoundedRectangle(cornerRadius: 4))
-                } else { GolzheimIcon(icon: .globe, size: 20).foregroundStyle(.secondary) }
+                } else {
+                    GolzheimIcon(icon: .globe, size: 20).foregroundStyle(.secondary)
+                }
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(entry?.title.flatMap { $0.isEmpty ? nil : $0 } ?? entry?.url.host ?? "page")
@@ -412,36 +460,54 @@ struct NavigationHistoryPicker: View {
     var body: some View {
         VStack(spacing: 8) {
             if selection.entries.indices.contains(selection.index) {
-                Button { selection.choose?() } label: {
-                    NavigationDestinationPill(entry: selection.entries[selection.index], backward: selection.backward,
+                Button {
+                    selection.choose?()
+                } label: {
+                    NavigationDestinationPill(
+                        entry: selection.entries[selection.index], backward: selection.backward,
                         store: selection.tab?.store,
                         positionLabel: selection.browsing ? "\(selection.index + 1) / \(selection.entries.count)" : nil,
                         historyEntries: selection.browsing ? selection.entries : [],
                         historyPosition: selection.browsing ? selection.position : nil,
                         expansion: bubbleMotion.expanded ? 1 : 0,
-                        selected: selection.browsing && bubbleMotion.visible)
-                        .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
-                        .modifier(NavigationBubbleTransition(motion: selection.motion))
+                        selected: selection.browsing && bubbleMotion.visible
+                    )
+                    .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
+                    .modifier(NavigationBubbleTransition(motion: selection.motion))
                 }.buttonStyle(.plain)
-                    .accessibilityLabel((selection.backward ? "back to " : "forward to ")
-                        + (selection.entries[selection.index].title ?? selection.entries[selection.index].url.absoluteString))
+                    .accessibilityLabel(
+                        (selection.backward ? "back to " : "forward to ")
+                            + (selection.entries[selection.index].title
+                                ?? selection.entries[selection.index].url.absoluteString))
             }
 
         }.padding(12).frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
-        .focusable(selection.browsing).focused($focused).focusEffectDisabled()
-        .onAppear { focused = selection.browsing }
-        .onChange(of: selection.browsing) { _, browsing in focused = browsing }
-        .accessibilityHidden(!selection.browsing)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(selection.backward ? "back history" : "forward history")
-        .accessibilityValue("\(selection.index + 1) of \(selection.entries.count)")
-        .help("scroll or use the arrow keys to choose a page; click or press return to open it")
-        .accessibilityAdjustableAction { direction in
-            withAnimation(motion) { selection.move(by: direction == .increment ? 1 : -1) }
-        }
-        .onKeyPress(.upArrow) { withAnimation(motion) { selection.move(by: -1) }; return .handled }
-        .onKeyPress(.downArrow) { withAnimation(motion) { selection.move(by: 1) }; return .handled }
-        .onKeyPress(.return) { selection.choose?(); return .handled }
-        .onKeyPress(.escape) { selection.dismiss?(); return .handled }
+            .focusable(selection.browsing).focused($focused).focusEffectDisabled()
+            .onAppear { focused = selection.browsing }
+            .onChange(of: selection.browsing) { _, browsing in focused = browsing }
+            .accessibilityHidden(!selection.browsing)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(selection.backward ? "back history" : "forward history")
+            .accessibilityValue("\(selection.index + 1) of \(selection.entries.count)")
+            .help("scroll or use the arrow keys to choose a page; click or press return to open it")
+            .accessibilityAdjustableAction { direction in
+                withAnimation(motion) { selection.move(by: direction == .increment ? 1 : -1) }
+            }
+            .onKeyPress(.upArrow) {
+                withAnimation(motion) { selection.move(by: -1) }
+                return .handled
+            }
+            .onKeyPress(.downArrow) {
+                withAnimation(motion) { selection.move(by: 1) }
+                return .handled
+            }
+            .onKeyPress(.return) {
+                selection.choose?()
+                return .handled
+            }
+            .onKeyPress(.escape) {
+                selection.dismiss?()
+                return .handled
+            }
     }
 }

@@ -352,7 +352,7 @@ struct PinnedTabTile: View {
             }
             .background(TabHoverAnchor(tab: tab, store: store))
             .contextMenu { TabActions(tab: tab, store: store) }
-            .onHover { hovered = $0 }
+            .pointerHover { hovered = $0 }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hovered)
             .task(id: tab.pinnedAddress) {
                 guard store.selectedProfileID == tab.profileID, tab.pinnedIcon == nil, tab.favicon == nil,

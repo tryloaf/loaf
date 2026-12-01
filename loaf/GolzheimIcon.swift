@@ -477,7 +477,7 @@ struct IconButton: View {
         }
         .buttonStyle(LoafButtonStyle()).opacity(enabled ? 1 : 0.25).animation(
             reduceMotion ? nil : .easeOut(duration: 0.12), value: enabled
-        ).onHover { hovered = enabled && $0 }.help(label).accessibilityLabel(label)
+        ).pointerHover { hovered = enabled && $0 }.help(label).accessibilityLabel(label)
     }
 }
 
@@ -535,7 +535,8 @@ struct AddressSecurityButton: View {
                 .background(hovered ? Color.primary.opacity(0.10) : .clear, in: RoundedRectangle(cornerRadius: 5))
                 .frame(width: 24, height: 22)
                 .contentShape(Rectangle())
-        }.buttonStyle(.plain).onHover { hovered = $0 }.help("website settings").accessibilityLabel("website settings")
+        }.buttonStyle(.plain).pointerHover { hovered = $0 }.help("website settings").accessibilityLabel(
+            "website settings")
     }
 }
 

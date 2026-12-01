@@ -126,7 +126,6 @@ extension BrowserWindowState {
     weak var browserTab: BrowserTab?
     override func cancelOperation(_ sender: Any?) {
 
-
         if let window = window as? LoafBrowserWindow, window.styleMask.contains(.fullScreen),
             fullscreenState == .notInFullscreen
         {
@@ -274,8 +273,11 @@ struct LinkPreviewToast: View {
                     .onAppear {
                         heldModifiers = store.nativeWindow?.isKeyWindow == true ? NSEvent.modifierFlags : []
                         if modifierMonitor == nil {
-                            modifierMonitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .mouseMoved]) { event in
-                                if (event.window ?? NSApp.keyWindow) === store.nativeWindow, store.nativeWindow?.isKeyWindow == true {
+                            modifierMonitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .mouseMoved]) {
+                                event in
+                                if (event.window ?? NSApp.keyWindow) === store.nativeWindow,
+                                    store.nativeWindow?.isKeyWindow == true
+                                {
                                     heldModifiers = event.modifierFlags
                                 }
                                 return event
@@ -292,7 +294,8 @@ struct LinkPreviewToast: View {
             .background {
                 if let address = tab.hoveredLink {
                     let label = Self.label(for: address, modifiers: heldModifiers)
-                    let width = (label as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 11)]).width + 18
+                    let width =
+                        (label as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 11)]).width + 18
                     LinkPreviewAvoidance(previewWidth: min(maximumWidth, width)) { onRight = $0 }
                 }
             }.allowsHitTesting(false)
@@ -440,7 +443,9 @@ private struct SplitTabSegment: View {
         }.buttonStyle(.plain).accessibilityLabel(tab.sidebarTitle)
             .accessibilityAddTraits(selected ? .isSelected : [])
             .overlay(alignment: .trailing) {
-                Button { store.closeFromPointer(tab) } label: {
+                Button {
+                    store.closeFromPointer(tab)
+                } label: {
                     GolzheimIcon(icon: .close, size: 12).foregroundStyle(.secondary).frame(width: 20, height: 24)
                 }.buttonStyle(PlayerActionStyle(outline: false)).accessibilityLabel("close " + tab.sidebarTitle)
                     .opacity(hovered ? 1 : 0).allowsHitTesting(hovered).padding(.trailing, 3)
@@ -448,7 +453,7 @@ private struct SplitTabSegment: View {
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
             .frame(maxWidth: .infinity).frame(height: 28)
             .background(selected ? Color(nsColor: .textBackgroundColor) : .clear, in: RoundedRectangle(cornerRadius: 6))
-            .onHover { hovered = $0 }
+            .pointerHover { hovered = $0 }
             .contextMenu {
                 TabActions(tab: tab, store: store)
                 Button("save split view…") { store.editSplitBookmark() }.disabled(!store.canSaveSplitBookmark)
@@ -480,7 +485,8 @@ struct LinkPreviewAvoidance: NSViewRepresentable {
         private var hoverArea: NSTrackingArea?
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
         func updatePlacement(at point: NSPoint) {
-            let home = NSRect(x: bounds.minX, y: bounds.minY,
+            let home = NSRect(
+                x: bounds.minX, y: bounds.minY,
                 width: min(bounds.width, previewWidth), height: bounds.height)
             let obscured = previewWidth > 0 && home.contains(point)
             guard obscured != onRight else { return }

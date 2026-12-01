@@ -129,7 +129,9 @@ final class UpdateInstallationState: @unchecked Sendable {
     }
 
     private func clearSkippedUpdates() {
-        for key in ["SUSkippedVersion", "SUSkippedMinorVersion", "SUSkippedMajorVersion", "SUSkippedMajorSubreleaseVersion"] {
+        for key in [
+            "SUSkippedVersion", "SUSkippedMinorVersion", "SUSkippedMajorVersion", "SUSkippedMajorSubreleaseVersion",
+        ] {
             UserDefaults.standard.removeObject(forKey: key)
         }
     }
@@ -137,14 +139,14 @@ final class UpdateInstallationState: @unchecked Sendable {
     #if canImport(Sparkle)
         func discovered(_ item: SUAppcastItem) { availableVersion = item.displayVersionString }
 
-
-
         func isSuperseded(_ item: SUAppcastItem) async throws -> Bool {
             guard let feed = updater?.feedURL else { throw URLError(.badURL) }
-            var request = URLRequest(url: feed, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 20)
+            var request = URLRequest(
+                url: feed, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 20)
             request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
             let (data, response) = try await URLSession.shared.data(for: request)
-            guard let response = response as? HTTPURLResponse, response.statusCode == 200, data.count < 4 * 1024 * 1024 else {
+            guard let response = response as? HTTPURLResponse, response.statusCode == 200, data.count < 4 * 1024 * 1024
+            else {
                 throw URLError(.badServerResponse)
             }
             return try Self.feedHasNewerUpdate(data, than: item.versionString)
@@ -170,9 +172,15 @@ final class UpdateInstallationState: @unchecked Sendable {
                     URL(string: address)?.scheme == "https"
                 else { return false }
                 if let minimum = value("minimumSystemVersion"),
-                    comparator.compareVersion(os, toVersion: minimum) == .orderedAscending { return false }
+                    comparator.compareVersion(os, toVersion: minimum) == .orderedAscending
+                {
+                    return false
+                }
                 if let maximum = value("maximumSystemVersion"),
-                    comparator.compareVersion(os, toVersion: maximum) == .orderedDescending { return false }
+                    comparator.compareVersion(os, toVersion: maximum) == .orderedDescending
+                {
+                    return false
+                }
                 return true
             }
         }
@@ -253,8 +261,7 @@ final class UpdateInstallationState: @unchecked Sendable {
             guard let userInitiated = refreshAfterSession else { return }
             refreshAfterSession = nil
             Task { @MainActor [weak self] in
-                if userInitiated { self?.checkForUpdates() }
-                else { self?.updater?.checkForUpdatesInBackground() }
+                if userInitiated { self?.checkForUpdates() } else { self?.updater?.checkForUpdatesInBackground() }
             }
         }
         func updaterDidNotFindUpdate(_ updater: SPUUpdater, error: Error) {
@@ -276,8 +283,10 @@ final class UpdateInstallationState: @unchecked Sendable {
         weak var manager: SoftwareUpdateManager?
         private var offeredItem: SUAppcastItem?
 
-        override func showUpdateFound(with appcastItem: SUAppcastItem, state: SPUUserUpdateState,
-            reply: @escaping (SPUUserUpdateChoice) -> Void) {
+        override func showUpdateFound(
+            with appcastItem: SUAppcastItem, state: SPUUserUpdateState,
+            reply: @escaping (SPUUserUpdateChoice) -> Void
+        ) {
 
             offeredItem = appcastItem
             manager?.discovered(appcastItem)
@@ -286,18 +295,24 @@ final class UpdateInstallationState: @unchecked Sendable {
                 return
             }
             Task { @MainActor [weak self] in
-                guard let self, let manager else { reply(.dismiss); return }
+                guard let self, let manager else {
+                    reply(.dismiss)
+                    return
+                }
                 do {
                     if try await manager.isSuperseded(appcastItem) {
-
 
                         manager.discardSupersededUpdate(userInitiated: state.userInitiated)
                         reply(.skip)
                         return
                     }
                     self.closeStandardWindows()
-                    if !state.userInitiated { reply(.dismiss); return }
-                    let choice = prompt(version: appcastItem.displayVersionString,
+                    if !state.userInitiated {
+                        reply(.dismiss)
+                        return
+                    }
+                    let choice = prompt(
+                        version: appcastItem.displayVersionString,
                         ready: state.stage != .notDownloaded)
                     if choice == .install, try await manager.isSuperseded(appcastItem) {
                         manager.discardSupersededUpdate(userInitiated: state.userInitiated)
@@ -335,11 +350,13 @@ final class UpdateInstallationState: @unchecked Sendable {
         private func prompt(version: String, ready: Bool) -> SPUUserUpdateChoice {
             let alert = NSAlert()
             alert.messageText = "loaf \(version) is available"
-            alert.informativeText = ready ? "install the update and reopen loaf." : "install the latest update when you’re ready."
+            alert.informativeText =
+                ready ? "install the update and reopen loaf." : "install the latest update when you’re ready."
             alert.addButton(withTitle: ready ? "install and relaunch" : "install")
             alert.addButton(withTitle: "remind me later")
-            let notes = NSHostingView(rootView:
-                Link("release notes", destination: URL(string: "https://tryloaf.app/updates")!)
+            let notes = NSHostingView(
+                rootView:
+                    Link("release notes", destination: URL(string: "https://tryloaf.app/updates")!)
                     .font(.system(size: 12)).frame(maxWidth: .infinity, alignment: .leading))
             notes.frame = NSRect(x: 0, y: 0, width: 300, height: 24)
             alert.accessoryView = notes
@@ -389,7 +406,8 @@ struct SoftwareUpdateCard: View {
                 }.padding(.horizontal, 8).frame(height: 26)
                     .background(
                         Color.primary.opacity(enabled && hovered ? 0.085 : 0.045),
-                        in: RoundedRectangle(cornerRadius: 6))
+                        in: RoundedRectangle(cornerRadius: 6)
+                    )
                     .opacity(enabled ? 1 : 0.4)
             }.padding(8)
                 .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
@@ -397,7 +415,7 @@ struct SoftwareUpdateCard: View {
                 .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.06)))
                 .shadow(color: .black.opacity(0.04), radius: 3, y: 1)
         }.buttonStyle(LoafButtonStyle())
-            .onHover { hovered = $0 }
+            .pointerHover { hovered = $0 }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
             .accessibilityLabel("loaf \(version) update available")
             .accessibilityHint("review and install the update")

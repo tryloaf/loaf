@@ -139,7 +139,7 @@ struct MediaMiniPlayer: View {
             artwork = image
         }
         .animation(reduceMotion ? nil : .smooth(duration: 0.18), value: volumeOpen)
-        .onHover { inside in
+        .pointerHover { inside in
             hovered = inside
             if !inside { compactHoverSuppressed = false }
         }
@@ -262,7 +262,7 @@ struct PlayerActionStyle: ButtonStyle {
                 .opacity(enabled ? pressed ? 0.6 : 1 : 0.3)
                 .scaleEffect(enabled && pressed && !reduceMotion ? 0.92 : 1)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: pressed)
-                .onHover { hovered = $0 }
+                .pointerHover { hovered = $0 }
         }
     }
 }

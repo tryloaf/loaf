@@ -15,8 +15,10 @@ import WebKit
     private let sourcePageRevision: UUID?
     private let sourceURL: URL
     private let sourceForwardItems: [WKBackForwardListItem]
-    init?(view: WKWebView, previous: OpenerNavigationTrail?, returning: OpenerNavigationTrail? = nil,
-        boundary: WKBackForwardListItem? = nil, source: BrowserTab? = nil) {
+    init?(
+        view: WKWebView, previous: OpenerNavigationTrail?, returning: OpenerNavigationTrail? = nil,
+        boundary: WKBackForwardListItem? = nil, source: BrowserTab? = nil
+    ) {
         guard let state = view.interactionState, let current = view.backForwardList.currentItem else { return nil }
         self.state = state
         entries = [current] + view.backForwardList.backList.reversed()
@@ -28,12 +30,15 @@ import WebKit
         sourcePageRevision = source?.pageRevision
         sourceURL = current.url
         sourceForwardItems = view.backForwardList.forwardList
-        if current === boundary { returnBoundaryOffset = 0 }
-        else if let index = view.backForwardList.forwardList.firstIndex(where: { $0 === boundary }) {
+        if current === boundary {
+            returnBoundaryOffset = 0
+        } else if let index = view.backForwardList.forwardList.firstIndex(where: { $0 === boundary }) {
             returnBoundaryOffset = -index - 1
         } else if let index = Array(view.backForwardList.backList.reversed()).firstIndex(where: { $0 === boundary }) {
             returnBoundaryOffset = index + 1
-        } else { returnBoundaryOffset = nil }
+        } else {
+            returnBoundaryOffset = nil
+        }
     }
     func returnTarget(for child: BrowserTab) -> BrowserTab? {
         guard let source, source !== child, !source.isDisposed, !source.closeRequested,
@@ -70,23 +75,27 @@ import WebKit
         }
         var entries = view.backForwardList.forwardList
         if let boundary = tab.openerBoundaryItem, let returning = tab.openerReturnItem {
-            if view.backForwardList.currentItem === boundary { entries = [returning] }
-            else if let index = entries.firstIndex(where: { $0 === boundary }) {
+            if view.backForwardList.currentItem === boundary {
+                entries = [returning]
+            } else if let index = entries.firstIndex(where: { $0 === boundary }) {
                 entries = Array(entries.prefix(index + 1)) + [returning]
             }
         }
         return Array(entries.prefix(30))
     }
     @discardableResult static func go(_ tab: BrowserTab, to item: WKBackForwardListItem) -> WKNavigation? {
-        guard !tab.isDisposed, !tab.closeRequested, tab.page == .web, tab.url != nil, let store = tab.store, store.isOpenTab(tab),
-            let view = tab.existingWebView else { return nil }
+        guard !tab.isDisposed, !tab.closeRequested, tab.page == .web, tab.url != nil, let store = tab.store,
+            store.isOpenTab(tab),
+            let view = tab.existingWebView
+        else { return nil }
         if item === tab.openerReturnItem, let trail = tab.openerReturnTrail {
 
             tab.openerTrail = OpenerNavigationTrail(view: view, previous: tab.openerTrail)
             tab.openerReturnTrail = trail.returning
             tab.openerReturnItem = trail.returning?.entries.first
             tab.openerBoundaryItem = nil
-            return restore(tab, view: view, state: trail.state, offset: 0,
+            return restore(
+                tab, view: view, state: trail.state, offset: 0,
                 boundaryOffset: trail.returnBoundaryOffset ?? 0)
         }
         if let (trail, index) = tab.openerTrail?.destination(item) {
@@ -101,17 +110,22 @@ import WebKit
         else { return nil }
         return view.go(to: item)
     }
-    @discardableResult static func restoreOpenerHistory(_ tab: BrowserTab, trail: OpenerNavigationTrail,
-        index: Int = 0) -> WKNavigation? {
+    @discardableResult static func restoreOpenerHistory(
+        _ tab: BrowserTab, trail: OpenerNavigationTrail,
+        index: Int = 0
+    ) -> WKNavigation? {
         guard !tab.isDisposed, let view = tab.existingWebView else { return nil }
-        tab.openerReturnTrail = OpenerNavigationTrail(view: view, previous: nil,
+        tab.openerReturnTrail = OpenerNavigationTrail(
+            view: view, previous: nil,
             returning: tab.openerReturnTrail, boundary: tab.openerBoundaryItem)
         tab.openerReturnItem = view.backForwardList.currentItem
         tab.openerTrail = trail.previous
         return restore(tab, view: view, state: trail.state, offset: index)
     }
-    private static func restore(_ tab: BrowserTab, view: WKWebView, state: Any, offset: Int,
-        boundaryOffset: Int = 0) -> WKNavigation? {
+    private static func restore(
+        _ tab: BrowserTab, view: WKWebView, state: Any, offset: Int,
+        boundaryOffset: Int = 0
+    ) -> WKNavigation? {
         tab.restoringOpenerHistory = true
         view.interactionState = state
         let entries = (view.backForwardList.currentItem.map { [$0] } ?? []) + view.backForwardList.backList.reversed()
@@ -142,8 +156,10 @@ import WebKit
         return go(tab, to: item)
     }
     private static var activePicker: NavigationHistoryPresenter?
-    @discardableResult static func show(_ tab: BrowserTab, backward: Bool, anchor: NSView, rect: NSRect? = nil,
-        preview: NavigationHistoryPresenter? = nil) -> NavigationHistoryPresenter? {
+    @discardableResult static func show(
+        _ tab: BrowserTab, backward: Bool, anchor: NSView, rect: NSRect? = nil,
+        preview: NavigationHistoryPresenter? = nil
+    ) -> NavigationHistoryPresenter? {
         let entries = items(tab, backward: backward)
         guard !entries.isEmpty, anchor.window != nil, tab.store?.selectedTab === tab else { return nil }
         activePicker?.close()
@@ -168,7 +184,8 @@ struct NavigationHistoryButton: NSViewRepresentable {
         view.backward = backward
         view.isEnabled = store.selectedTab.map { !NavigationHistory.items($0, backward: backward).isEmpty } ?? false
         let icon: LoafIcon = backward ? .back : .forward
-        view.image = (Golzheim.image(icon.rawValue, size: 16, weight: 220, fitInk: true)?.copy() as? NSImage)
+        view.image =
+            (Golzheim.image(icon.rawValue, size: 16, weight: 220, fitInk: true)?.copy() as? NSImage)
             ?? NSImage(systemSymbolName: icon.fallback, accessibilityDescription: nil)
         view.image?.isTemplate = true
         view.glyph.image = view.image
@@ -183,7 +200,10 @@ struct NavigationHistoryButton: NSViewRepresentable {
         private final class Destination {
             weak var tab: BrowserTab?
             let entry: WKBackForwardListItem
-            init(tab: BrowserTab, entry: WKBackForwardListItem) { self.tab = tab; self.entry = entry }
+            init(tab: BrowserTab, entry: WKBackForwardListItem) {
+                self.tab = tab
+                self.entry = entry
+            }
         }
         final class GlyphView: NSImageView {
             override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -215,30 +235,35 @@ struct NavigationHistoryButton: NSViewRepresentable {
         override func updateTrackingAreas() {
             super.updateTrackingAreas()
             if let hoverTracking { removeTrackingArea(hoverTracking) }
-            let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self)
-            addTrackingArea(area); hoverTracking = area
+            let area = NSTrackingArea(
+                rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self)
+            addTrackingArea(area)
+            hoverTracking = area
             refreshHover()
         }
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            if window == nil {
+                PointerHoverTracker.shared.remove(self)
+            } else {
+                PointerHoverTracker.shared.observe(self) { [weak self] inside in
+                    guard let self, self.hovered != inside else { return }
+                    self.hovered = inside
+                    self.needsDisplay = true
+                }
+            }
             refreshHover()
         }
         func refreshHover() {
-            let inside: Bool
-            if let window, NSApp.isActive, window.isVisible, !isHiddenOrHasHiddenAncestor {
-                inside = bounds.intersection(visibleRect).contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
-            } else {
-                inside = false
+            if window == nil {
+                hovered = false
+                needsDisplay = true
             }
-            guard hovered != inside else { return }
-            hovered = inside
-            needsDisplay = true
+            PointerHoverTracker.shared.refresh(self)
         }
         override func mouseEntered(with event: NSEvent) { refreshHover() }
-        override func mouseExited(with event: NSEvent) { hovered = false; needsDisplay = true }
+        override func mouseExited(with event: NSEvent) { refreshHover() }
         override func draw(_ dirtyRect: NSRect) {
-
-            refreshHover()
             if hovered && isEnabled {
                 NSColor.labelColor.withAlphaComponent(0.055).setFill()
                 NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
@@ -257,13 +282,16 @@ struct NavigationHistoryButton: NSViewRepresentable {
             menu.autoenablesItems = false
             for entry in entries {
                 let title = entry.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                let item = NSMenuItem(title: title.isEmpty ? BrowserAddress.display(entry.url) : title,
+                let item = NSMenuItem(
+                    title: title.isEmpty ? BrowserAddress.display(entry.url) : title,
                     action: #selector(chooseHistory(_:)), keyEquivalent: "")
                 item.target = self
                 item.representedObject = Destination(tab: tab, entry: entry)
                 item.toolTip = entry.url.absoluteString
-                if let image = store?.application.favicons.cachedImage(for: entry.url,
-                    privateID: store?.profile.privateMode == true ? tab.profileID : nil)?.copy() as? NSImage {
+                if let image = store?.application.favicons.cachedImage(
+                    for: entry.url,
+                    privateID: store?.profile.privateMode == true ? tab.profileID : nil)?.copy() as? NSImage
+                {
                     image.size = NSSize(width: 16, height: 16)
                     item.image = image
                 }
@@ -273,12 +301,24 @@ struct NavigationHistoryButton: NSViewRepresentable {
         }
         @objc private func chooseHistory(_ item: NSMenuItem) {
             guard let destination = item.representedObject as? Destination, let tab = destination.tab,
-                store?.selectedTab === tab else { return }
+                store?.selectedTab === tab
+            else { return }
             NavigationHistory.go(tab, to: destination.entry)
         }
         private func showHistory(with event: NSEvent) {
             guard let menu = menu(for: event) else { return }
             openedHistory = true
+            var announced = false
+            let observer = NotificationCenter.default.addObserver(
+                forName: NSMenu.didBeginTrackingNotification, object: menu, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard !announced else { return }
+                    announced = true
+                    LoafHaptics.perform(.levelChange, enabled: self?.store?.preferences.haptics != false)
+                }
+            }
+            defer { NotificationCenter.default.removeObserver(observer) }
             NSMenu.popUpContextMenu(menu, with: event, for: self)
         }
         override func mouseDown(with event: NSEvent) {
@@ -295,10 +335,16 @@ struct NavigationHistoryButton: NSViewRepresentable {
                 }
             }
             RunLoop.main.add(timer, forMode: .common)
-            defer { timer.invalidate(); openedHistory = false }
+            defer {
+                timer.invalidate()
+                openedHistory = false
+            }
             super.mouseDown(with: event)
         }
-        override func rightMouseDown(with event: NSEvent) { showHistory(with: event); openedHistory = false }
+        override func rightMouseDown(with event: NSEvent) {
+            showHistory(with: event)
+            openedHistory = false
+        }
     }
 }
 
@@ -309,7 +355,11 @@ nonisolated struct NavigationPullIntent {
     private(set) var cancelled = false
     mutating func update(delta: CGFloat, backward: Bool) {
         if direction == nil { direction = backward }
-        guard direction == backward else { cancelled = true; advance = 0; return }
+        guard direction == backward else {
+            cancelled = true
+            advance = 0
+            return
+        }
         let outward = backward ? delta : -delta
         if outward < 0 {
             advance = 0
@@ -317,7 +367,10 @@ nonisolated struct NavigationPullIntent {
             if retreat >= 10 { cancelled = true }
         } else {
             advance += outward
-            if advance >= 18 { retreat = 0; cancelled = false }
+            if advance >= 18 {
+                retreat = 0
+                cancelled = false
+            }
         }
     }
 }
@@ -479,8 +532,7 @@ nonisolated enum PageNavigationScrollEligibility {
                 historyPicker.settleScroll()
             }
             if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
-                if event.phase.contains(.cancelled) { historyPicker.close() }
-                else { historyPicker.chooseSelection() }
+                if event.phase.contains(.cancelled) { historyPicker.close() } else { historyPicker.chooseSelection() }
                 finish()
                 return true
             }
@@ -489,7 +541,8 @@ nonisolated enum PageNavigationScrollEligibility {
         }
         if event.phase.contains(.began) || event.phase.contains(.mayBegin) {
             guard WebCursorOwnership.webView(for: event, in: view.window) === view,
-                view.canGoBack || view.canGoForward else { return false }
+                view.canGoBack || view.canGoForward
+            else { return false }
             finish()
             historyPicker?.close()
             historyPicker = nil
@@ -501,7 +554,8 @@ nonisolated enum PageNavigationScrollEligibility {
             let current = token
             let point = view.convert(event.locationInWindow, from: nil)
             let y = view.isFlipped ? point.y : view.bounds.height - point.y
-            view.callAsyncJavaScript(PageNavigationScrollEligibility.script,
+            view.callAsyncJavaScript(
+                PageNavigationScrollEligibility.script,
                 arguments: ["x": point.x / view.pageZoom, "y": y / view.pageZoom], in: nil, in: .defaultClient
             ) { [weak self] result in
                 guard let self, self.token == current else { return }
@@ -509,13 +563,14 @@ nonisolated enum PageNavigationScrollEligibility {
             }
         }
         guard active || !event.momentumPhase.isEmpty else { return false }
-        let result = gesture.update(x: event.scrollingDeltaX, y: event.scrollingDeltaY,
+        let result = gesture.update(
+            x: event.scrollingDeltaX, y: event.scrollingDeltaY,
             phase: event.phase, momentum: event.momentumPhase, startsInside: active,
-            index: view.canGoBack ? 1 : 0, count: 1 + (view.canGoBack ? 1 : 0) + (view.canGoForward ? 1 : 0), stride: 136)
+            index: view.canGoBack ? 1 : 0, count: 1 + (view.canGoBack ? 1 : 0) + (view.canGoForward ? 1 : 0),
+            stride: 136)
         if !event.momentumPhase.isEmpty { return result.consumed && mayNavigate }
         if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
-            if event.phase.contains(.cancelled) { historyPicker?.close() }
-            else { historyPicker?.chooseSelection() }
+            if event.phase.contains(.cancelled) { historyPicker?.close() } else { historyPicker?.chooseSelection() }
             let commit = mayNavigate && !openedHistory && !intent.cancelled ? result.direction : nil
             let consumed = result.consumed && mayNavigate
             finish()
@@ -523,7 +578,6 @@ nonisolated enum PageNavigationScrollEligibility {
             return consumed
         }
         guard mayNavigate, result.consumed else { return false }
-
 
         if preview != nil, abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX) {
             verticalPull += event.scrollingDeltaY
@@ -537,17 +591,22 @@ nonisolated enum PageNavigationScrollEligibility {
         if preview == nil, result.translation != 0 { backward = result.translation < 0 }
         intent.update(delta: event.scrollingDeltaX, backward: backward)
         if intent.cancelled {
-            historyPicker?.close(); historyPicker = nil
+            historyPicker?.close()
+            historyPicker = nil
             openedHistory = false
             dismissPreview()
             progress = 0
             return true
         }
-        guard result.translation != 0 else { progress = 0; return true }
+        guard result.translation != 0 else {
+            progress = 0
+            return true
+        }
         progress = min(1, abs(result.translation) / 136)
         let frame = view.frame
         let width = min(NavigationHistoryLayout.width, max(92, frame.width - 36))
-        let hintFrame = NSRect(x: backward ? frame.minX + 6 : frame.maxX - width - 6,
+        let hintFrame = NSRect(
+            x: backward ? frame.minX + 6 : frame.maxX - width - 6,
             y: frame.midY - 40, width: width, height: 80)
         if preview == nil, view.superview != nil {
             let entries = NavigationHistory.items(tab, backward: backward)
@@ -562,12 +621,16 @@ nonisolated enum PageNavigationScrollEligibility {
                 try? await Task.sleep(for: .milliseconds(160))
                 guard !Task.isCancelled, let self, let motion,
                     self.active, self.token == current, self.preview?.selection.motion === motion,
-                    !self.intent.cancelled, self.progress > 0 else { return }
+                    !self.intent.cancelled, self.progress > 0
+                else { return }
                 motion.expand()
             }
         }
         if let hintStartedAt, ProcessInfo.processInfo.systemUptime - hintStartedAt >= 0.16,
-            progress > 0 { preview?.selection.motion.expand() }
+            progress > 0
+        {
+            preview?.selection.motion.expand()
+        }
         preview?.selection.motion.float(horizontal: event.scrollingDeltaX)
         preview?.positionPreview(hintFrame)
         return true

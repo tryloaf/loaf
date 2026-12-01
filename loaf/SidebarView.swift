@@ -896,8 +896,8 @@ struct TabRow: View {
                 }.padding(.trailing, 8).animation(
                     reduceMotion ? nil : .smooth(duration: 0.16), value: accessoriesVisible)
             }
-            .modifier(SidebarRowChrome(selected: selected, hovered: hovered))
-            .onHover { hovered = $0 }
+            .modifier(SidebarRowChrome(selected: selected, hovered: hovered, pinned: tab.pinned))
+            .pointerHover { hovered = $0 }
             .background(TabHoverAnchor(tab: tab, store: store))
             .background(TabClosingAnchor(tabID: tab.id))
             .contextMenu { TabActions(tab: tab, store: store) }

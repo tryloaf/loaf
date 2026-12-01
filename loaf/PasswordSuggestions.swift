@@ -331,7 +331,7 @@ struct PasswordSuggestionCard: View {
                                     )
                                     .contentShape(RoundedRectangle(cornerRadius: 8))
                             }.buttonStyle(.plain).focusable(false).id(index)
-                                .onHover { hovered = $0 ? username : nil }
+                                .pointerHover { hovered = $0 ? username : nil }
                                 .accessibilityLabel("fill login for " + username)
                                 .accessibilityAddTraits(selection == index ? .isSelected : [])
                         }

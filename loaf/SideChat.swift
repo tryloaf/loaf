@@ -103,7 +103,7 @@ struct SideChatResizeHandle: View {
     var body: some View {
         Rectangle().fill(.clear).frame(width: 8).contentShape(Rectangle())
             .overlay { Capsule().fill(.secondary.opacity(0.25)).frame(width: 2, height: 28) }
-            .onHover { inside in if inside { NSCursor.resizeLeftRight.set() } }
+            .pointerHover { inside in if inside { NSCursor.resizeLeftRight.set() } }
             .gesture(
                 DragGesture(minimumDistance: 0).onChanged { value in
                     if startWidth == nil { startWidth = store.sideChatWidth }

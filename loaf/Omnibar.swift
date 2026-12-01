@@ -1516,7 +1516,7 @@ struct OmnibarView: View {
                         Text("escape").font(.system(size: 10)).foregroundStyle(.secondary).opacity(closeHovered ? 0 : 1)
                         GolzheimIcon(icon: .close, size: 12).opacity(closeHovered ? 1 : 0)
                     }.frame(width: 38, height: 24).contentShape(Rectangle())
-                }.buttonStyle(.plain).onHover { closeHovered = $0 }
+                }.buttonStyle(.plain).pointerHover { closeHovered = $0 }
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: closeHovered)
                     .accessibilityLabel("close wonderbar")
             }.padding(16)

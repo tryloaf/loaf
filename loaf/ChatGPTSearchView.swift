@@ -528,7 +528,7 @@ private struct AnswerControlStyle: ButtonStyle {
             .background(Color.primary.opacity(hovered ? 0.04 : 0), in: RoundedRectangle(cornerRadius: cornerRadius))
             .opacity(configuration.isPressed ? 0.72 : 1)
             .scaleEffect(reduceMotion || !configuration.isPressed ? 1 : 0.98)
-            .onHover { hovered = $0 }
+            .pointerHover { hovered = $0 }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
     }

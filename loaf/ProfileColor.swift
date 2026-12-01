@@ -115,8 +115,9 @@ extension BrowserWindowState {
         profileSwipeColor { profile in
             profile.privateMode
                 ? PrivateChrome.background(profile)
-                : profile.extensionColorTheme?.frame.color ?? ProfileColor.surfaceColor(
-                    profileTint(profile), strength: profile.personalization?.tintStrength ?? 0.06, dark: dark)
+                : profile.extensionColorTheme?.frame.color
+                    ?? ProfileColor.surfaceColor(
+                        profileTint(profile), strength: profile.personalization?.tintStrength ?? 0.06, dark: dark)
         }
     }
 }
@@ -471,7 +472,7 @@ struct AppearancePreviewHover: ViewModifier {
     @Binding var selection: AppearancePreviewOption?
     var enabled = true
     func body(content: Content) -> some View {
-        content.contentShape(Rectangle()).onHover { inside in
+        content.contentShape(Rectangle()).pointerHover { inside in
             if inside && enabled { selection = option } else if selection == option { selection = nil }
         }.onDisappear { if selection == option { selection = nil } }
             .onChange(of: enabled) { _, allowed in if !allowed && selection == option { selection = nil } }
@@ -633,10 +634,10 @@ struct ProfileThemePreview: View {
                                 }
                             }.padding(12)
                         }.blur(radius: previewBlur && resolved.sidebarSmoothing && !reduceMotion ? 2 : 0)
-                        .clipShape(RoundedRectangle(cornerRadius: pageInset == 0 ? 0 : 6)).padding(
-                            [.top, .trailing, .bottom], pageInset
-                        )
-                        .padding(.leading, sidebarCollapsed ? pageInset : 0)
+                            .clipShape(RoundedRectangle(cornerRadius: pageInset == 0 ? 0 : 6)).padding(
+                                [.top, .trailing, .bottom], pageInset
+                            )
+                            .padding(.leading, sidebarCollapsed ? pageInset : 0)
                     }
                     sidebar.offset(x: sidebarCollapsed ? -112 : 0)
 

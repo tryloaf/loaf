@@ -39,7 +39,7 @@ struct ChatControlStyle: ButtonStyle {
                 in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
             )
             .opacity(!enabled ? 0.4 : configuration.isPressed ? 0.65 : 1)
-            .onHover { hovered = $0 }
+            .pointerHover { hovered = $0 }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
     }
 }
@@ -73,7 +73,7 @@ private struct ChatRemoveButtonStyle: ButtonStyle {
             )
             .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
             .opacity(!enabled ? 0.4 : configuration.isPressed ? 0.7 : 1)
-            .onHover { hovered = $0 }
+            .pointerHover { hovered = $0 }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
     }
 }

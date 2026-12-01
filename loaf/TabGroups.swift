@@ -510,7 +510,7 @@ struct TabGroupRow: View {
                     }
                     .frame(width: 24, height: 28).contentShape(Rectangle())
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hoveredIcon)
-            }.buttonStyle(.plain).onHover { hoveredIcon = $0 }.help("group icon and color")
+            }.buttonStyle(.plain).pointerHover { hoveredIcon = $0 }.help("group icon and color")
                 .popover(isPresented: $styling) { TabGroupStylePicker(group: group, store: store) }
             Group {
                 if editing {
@@ -545,7 +545,7 @@ struct TabGroupRow: View {
                 Color.primary.opacity(store.draggedGroupTargetID == group.id ? 0.14 : hovered ? 0.06 : 0.025),
                 in: RoundedRectangle(cornerRadius: 8)
             )
-            .opacity(store.draggedFolderID == group.id ? 0.5 : 1).onHover { hovered = $0 }
+            .opacity(store.draggedFolderID == group.id ? 0.5 : 1).pointerHover { hovered = $0 }
             .background(TabHoverAnchor(group: group, store: store))
             .accessibilityElement(children: .contain).accessibilityLabel(group.name)
             .contextMenu {

@@ -236,7 +236,7 @@ private struct TrayRowSurface<Content: View>: View {
     var body: some View {
         content.padding(.horizontal, 4).background(
             Color.primary.opacity(pressed ? 0.09 : hovered ? 0.045 : 0), in: RoundedRectangle(cornerRadius: 6)
-        ).onHover { hovered = $0 }
+        ).pointerHover { hovered = $0 }
     }
 }
 private struct TrayDownloadRow: View {

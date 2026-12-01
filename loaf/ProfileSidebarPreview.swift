@@ -145,7 +145,7 @@ struct ProfileSidebarPreview: View {
                 FadingTitle(text: BrowserAddress.visible(title)).frame(height: 32)
             }.padding(.leading, 8).padding(.trailing, 12)
         }.padding(.trailing, 4).frame(height: 32)
-            .modifier(SidebarRowChrome(selected: isSelected(saved)))
+            .modifier(SidebarRowChrome(selected: isSelected(saved), pinned: saved.pinned))
     }
     private func groupRow(_ group: TabGroup) -> some View {
         HStack(spacing: 4) {

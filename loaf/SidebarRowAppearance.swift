@@ -18,11 +18,16 @@ struct SidebarNewTabLabel: View {
 struct SidebarRowChrome: ViewModifier {
     let selected: Bool
     var hovered = false
+    var pinned = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func body(content: Content) -> some View {
         content.background {
             RoundedRectangle(cornerRadius: 8)
-                .fill(selected ? Color(nsColor: .textBackgroundColor) : Color.primary.opacity(hovered ? 0.06 : 0))
+                .fill(
+                    selected
+                        ? Color(nsColor: .textBackgroundColor)
+                        : Color.primary.opacity(hovered ? 0.06 : pinned ? 0.025 : 0)
+                )
                 .shadow(color: .black.opacity(selected ? 0.10 : 0), radius: 3, y: 2)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: selected)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
@@ -39,7 +44,7 @@ struct PinnedTileBackground: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         RoundedRectangle(cornerRadius: 8)
-            .fill((scheme == .dark ? Color.white : Color.black).opacity(selected ? 0.12 : hovered ? 0.08 : 0))
+            .fill((scheme == .dark ? Color.white : Color.black).opacity(selected ? 0.12 : hovered ? 0.08 : 0.045))
     }
 }
 

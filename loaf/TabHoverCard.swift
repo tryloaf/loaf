@@ -124,7 +124,8 @@ struct HoverActionLayout: Layout {
         guard let anchor, let window = anchor.window, let store,
             window.isVisible, window.isKeyWindow, window.attachedSheet == nil,
             !anchor.isHiddenOrHasHiddenAncestor, !anchorScreenRect.isEmpty,
-            !store.omnibarVisible, store.editingGroupID == nil
+            !store.omnibarVisible, store.editingGroupID == nil,
+            store.draggedTabID == nil, store.draggedFolderID == nil
         else { return false }
         if let tab { return !tab.isDisposed && store.selectedProfileID == tab.profileID }
         return groupID.map { id in store.tabGroups.contains { $0.id == id } } ?? false
@@ -197,7 +198,7 @@ struct HoverActionLayout: Layout {
         let hosting = NSHostingView(
             rootView: AnyView(
                 card
-                    .onHover { [weak self] inside in if inside { self?.keepOpen() } else { self?.deferHide() } }
+                    .pointerHover { [weak self] inside in if inside { self?.keepOpen() } else { self?.deferHide() } }
                     .preferredColorScheme(store.profile.privateMode ? .dark : nil).tint(
                         store.profile.privateMode ? profileTint(store.profile) : Color.accentColor)))
         let size = NSSize(width: TabHoverMetrics.width, height: ceil(hosting.fittingSize.height))
@@ -258,29 +259,11 @@ struct TabHoverAnchor: NSViewRepresentable {
         }
     }
     static func dismantleNSView(_ view: HoverView, coordinator: ()) { view.store?.tabHover.dismiss(ifAnchoredTo: view) }
-    final class HoverView: NSView {
+    final class HoverView: PointerHoverView {
         weak var tab: BrowserTab?
         var groupID: UUID?
         weak var store: BrowserStore?
-        private var tracking: NSTrackingArea?
-        override init(frame: NSRect) {
-            super.init(frame: frame)
-            clipsToBounds = true
-        }
-        required init?(coder: NSCoder) {
-            super.init(coder: coder)
-            clipsToBounds = true
-        }
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
-        override func updateTrackingAreas() {
-            super.updateTrackingAreas()
-            guard tracking == nil else { return }
-            let area = NSTrackingArea(
-                rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
-            addTrackingArea(area)
-            tracking = area
-        }
-        override func mouseEntered(with event: NSEvent) {
+        private func enter() {
             guard let store else { return }
             if let tab {
                 store.tabHover.enter(self, tab: tab, store: store)
@@ -288,11 +271,22 @@ struct TabHoverAnchor: NSViewRepresentable {
                 store.tabHover.enter(self, groupID: groupID, store: store)
             }
         }
+        override func hoverDidChange(_ inside: Bool) {
+            super.hoverDidChange(inside)
+            if inside { enter() } else { store?.tabHover.deferHide(ifAnchoredTo: self) }
+        }
+        override func mouseEntered(with event: NSEvent) {
+            super.mouseEntered(with: event)
+            enter()
+        }
+        override func mouseExited(with event: NSEvent) {
+            super.mouseExited(with: event)
+            store?.tabHover.deferHide(ifAnchoredTo: self)
+        }
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if window == nil { store?.tabHover.dismiss(ifAnchoredTo: self) }
         }
-        override func mouseExited(with event: NSEvent) { store?.tabHover.deferHide(ifAnchoredTo: self) }
     }
 }
 struct TabHoverCard: View {
