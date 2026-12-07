@@ -175,6 +175,7 @@ import WebKit
 }
 
 struct NavigationHistoryButton: NSViewRepresentable {
+    @AppStorage(InterfaceIcons.preferenceKey) private var iconStyle = "loaf"
     @ObservedObject var store: BrowserStore
     let backward: Bool
     @Environment(\.colorScheme) private var scheme
@@ -185,7 +186,7 @@ struct NavigationHistoryButton: NSViewRepresentable {
         view.isEnabled = store.selectedTab.map { !NavigationHistory.items($0, backward: backward).isEmpty } ?? false
         let icon: LoafIcon = backward ? .back : .forward
         view.image =
-            (Golzheim.image(icon.rawValue, size: 16, weight: 220, fitInk: true)?.copy() as? NSImage)
+            (InterfaceIcons.image(icon, size: 16, weight: 220, system: iconStyle == "system")?.copy() as? NSImage)
             ?? NSImage(systemSymbolName: icon.fallback, accessibilityDescription: nil)
         view.image?.isTemplate = true
         view.glyph.image = view.image

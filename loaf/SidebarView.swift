@@ -817,6 +817,7 @@ struct TabRow: View {
     @ObservedObject var store: BrowserStore
     @State private var hovered = false
     @State private var pressed = false
+    @State private var closeHovered = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var selected: Bool { store.profile.selectedTab == tab.id || store.selectedSidebarTabIDs.contains(tab.id) }
     private var hasStatus: Bool { tab.loading || tab.media.contains(where: { !$0.paused }) }
@@ -833,8 +834,11 @@ struct TabRow: View {
                 } label: {
                     GolzheimIcon(icon: .close, size: 16, weight: 180).foregroundStyle(.secondary).frame(
                         width: 20, height: 20)
+                        .background(Color.primary.opacity(closeHovered ? 0.045 : 0), in: RoundedRectangle(cornerRadius: 4))
                 }
-                .buttonStyle(PlayerActionStyle(outline: false)).accessibilityLabel("close \(tab.title)")
+                .buttonStyle(LoafButtonStyle()).pointerHover { closeHovered = $0 }
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: closeHovered)
+                .accessibilityLabel("close \(tab.title)")
             } else {
 
                 Color.clear.contentShape(Rectangle()).onTapGesture {}.accessibilityHidden(true)

@@ -247,6 +247,12 @@ struct LinkPreviewToast: View {
     @State private var onRight = false
     @State private var heldModifiers: NSEvent.ModifierFlags = []
     @State private var modifierMonitor: Any?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    private var visible: Bool {
+        store.preferences.showLinkPreview != false && !store.omnibarVisible
+            && tab.fullscreenState == .notInFullscreen && tab.hoveredLink != nil
+    }
     nonisolated static func label(for address: String, modifiers: NSEvent.ModifierFlags) -> String {
         guard let scheme = URLComponents(string: address)?.scheme?.lowercased(),
             ["http", "https"].contains(scheme), let destination = LinkOpenDestination.from(modifiers)
@@ -259,17 +265,23 @@ struct LinkPreviewToast: View {
     }
     var body: some View {
         Group {
-            if store.preferences.showLinkPreview != false, !store.omnibarVisible,
-                tab.fullscreenState == .notInFullscreen, let address = tab.hoveredLink
+            if visible, let address = tab.hoveredLink
             {
                 let label = Self.label(for: address, modifiers: heldModifiers)
                 Text(label).font(.system(size: 11)).lineLimit(1).truncationMode(.middle)
                     .padding(.horizontal, 9).padding(.vertical, 5)
-                    .background(.regularMaterial, in: Capsule())
+                    .background {
+                        if reduceTransparency {
+                            Capsule().fill(Color(nsColor: .windowBackgroundColor))
+                        } else {
+                            Capsule().fill(.regularMaterial)
+                        }
+                    }
                     .overlay(Capsule().strokeBorder(.primary.opacity(0.12), lineWidth: 0.5))
                     .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
                     .frame(maxWidth: maximumWidth, alignment: onRight ? .trailing : .leading)
                     .accessibilityLabel("link destination: " + label)
+                    .transition(.opacity)
                     .onAppear {
                         heldModifiers = store.nativeWindow?.isKeyWindow == true ? NSEvent.modifierFlags : []
                         if modifierMonitor == nil {
@@ -290,16 +302,17 @@ struct LinkPreviewToast: View {
                         heldModifiers = []
                     }
             }
-        }.frame(maxWidth: .infinity, alignment: onRight ? .trailing : .leading)
+        }.animation(reduceMotion ? nil : .easeInOut(duration: 0.14), value: visible)
+            .frame(maxWidth: .infinity, alignment: onRight ? .trailing : .leading)
             .background {
-                if let address = tab.hoveredLink {
+                if visible, let address = tab.hoveredLink {
                     let label = Self.label(for: address, modifiers: heldModifiers)
                     let width =
                         (label as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 11)]).width + 18
                     LinkPreviewAvoidance(previewWidth: min(maximumWidth, width)) { onRight = $0 }
                 }
             }.allowsHitTesting(false)
-            .onChange(of: tab.hoveredLink) { _, address in if address == nil { onRight = false } }
+            .onChange(of: visible) { _, visible in if visible { onRight = false } }
             .onChange(of: store.preferences.showLinkPreview) { _, enabled in
                 if enabled == false { tab.clearHoveredLink() }
             }

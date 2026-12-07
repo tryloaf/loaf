@@ -12,6 +12,7 @@ struct PasswordFillOffer: Identifiable {
     let usernames: [String]
     var targetID: String? = nil
     var anchor: PasswordFieldAnchor? = nil
+    var systemField: String? = nil
 }
 
 struct PasswordOffer: Identifiable {

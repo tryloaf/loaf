@@ -4,7 +4,6 @@ import ObjectiveC.runtime
 @MainActor enum SearchableContextMenus {
     private static var installed = false
     private static var controllerKey: UInt8 = 0
-    private static var showing = false
     private static var trackingObserver: NSObjectProtocol?
     private static var enabled: () -> Bool = { false }
 
@@ -50,24 +49,13 @@ import ObjectiveC.runtime
                 #selector(NSMenu.loaf_popUpContextMenu(_:with:for:withFont:)))
         }
     }
-    static func adjustedEvent(_ event: NSEvent?, menu: NSMenu) -> NSEvent? {
-        guard let event else { return nil }
+    static func prepare(_ menu: NSMenu, for event: NSEvent?) {
+        guard let event else { return }
         guard
             [.rightMouseDown, .rightMouseUp, .keyDown].contains(event.type)
                 || event.type == .leftMouseDown && event.modifierFlags.contains(.control)
-        else { return event }
-        guard objc_getAssociatedObject(menu, &controllerKey) == nil, canPrepare(menu) else { return event }
-        guard let controller = prepare(menu) else { return event }
-        let offset = controller.insertionHeight + 10
-        guard
-            [.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp].contains(
-                event.type)
-        else { return event }
-        return NSEvent.mouseEvent(
-            with: event.type, location: NSPoint(x: event.locationInWindow.x, y: event.locationInWindow.y + offset),
-            modifierFlags: event.modifierFlags, timestamp: event.timestamp, windowNumber: event.windowNumber,
-            context: nil, eventNumber: event.eventNumber, clickCount: event.clickCount, pressure: event.pressure)
-            ?? event
+        else { return }
+        _ = prepare(menu)
     }
     static var isContextEvent: Bool {
         guard let event = NSApp.currentEvent else { return false }
@@ -75,7 +63,7 @@ import ObjectiveC.runtime
             || event.type == .leftMouseDown && event.modifierFlags.contains(.control)
     }
     static func canPrepare(_ menu: NSMenu) -> Bool {
-        guard enabled(), !showing, menu.supermenu == nil, menu !== NSApp.mainMenu, !menu.items.isEmpty else {
+        guard enabled(), menu.supermenu == nil, menu !== NSApp.mainMenu, !menu.items.isEmpty else {
             return false
         }
         return !menu.items.contains { $0.identifier?.rawValue == "loaf.applicationMenu" }
@@ -89,20 +77,6 @@ import ObjectiveC.runtime
         objc_setAssociatedObject(menu, &controllerKey, controller, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         controller.insertSearch()
         return controller
-    }
-    static func show(_ menu: NSMenu, event: NSEvent, view: NSView, font: NSFont? = nil) -> Bool {
-        guard let controller = prepare(menu), let first = controller.firstAction else { return false }
-        if let font { menu.font = font }
-        var point = view.convert(event.locationInWindow, from: nil)
-        point.y += view.isFlipped ? -10 : 10
-        showing = true
-        defer {
-            showing = false
-            finish(menu)
-        }
-
-        _ = menu.loaf_popUp(positioning: first, at: point, in: view)
-        return true
     }
     static func controller(for menu: NSMenu) -> MenuSearchController? {
         objc_getAssociatedObject(menu, &controllerKey) as? MenuSearchController
@@ -124,10 +98,10 @@ import ObjectiveC.runtime
     private var saved: [ObjectIdentifier: [SavedItem]] = [:]
     private var autoenabling: [(NSMenu, Bool)] = []
     private var originalFonts: [(NSMenu, NSFont)] = []
-    private(set) var insertionHeight: CGFloat = 0
     private let searchItem = NSMenuItem(title: "search actions", action: nil, keyEquivalent: "")
     private let emptyItem = NSMenuItem(title: "no matching actions", action: nil, keyEquivalent: "")
-    let field = NSSearchField(frame: NSRect(x: 8, y: 1, width: 190, height: 26))
+    let field = NSSearchField(frame: NSRect(x: 28, y: 1, width: 150, height: 26))
+    private let header = MenuSearchHeader(frame: NSRect(x: 0, y: 0, width: 216, height: 34))
     var firstAction: NSMenuItem? {
         menu?.items.first {
             !$0.isHidden && !$0.isSeparatorItem && $0 !== searchItem && $0 !== emptyItem && $0.view == nil
@@ -149,18 +123,28 @@ import ObjectiveC.runtime
         field.placeholderString = "search actions…"
         field.controlSize = .regular
         field.font = .systemFont(ofSize: 13)
+        field.isEditable = true
+        field.isSelectable = true
         field.isBordered = false
+        field.isBezeled = false
         field.drawsBackground = false
+        // Menu tracking can edit the entire control bounds. Keep the glyphs
+        // outside those bounds so neither presentation path overlaps the text.
+        if let cell = field.cell as? NSSearchFieldCell {
+            cell.searchButtonCell = nil
+            cell.cancelButtonCell = nil
+        }
         field.focusRingType = .none
         field.sendsSearchStringImmediately = true
         field.sendsWholeSearchString = false
         field.delegate = self
         field.setAccessibilityLabel("search context menu actions")
-        let header = MenuSearchHeader(frame: NSRect(x: 0, y: 0, width: 216, height: 40))
         header.pill.addSubview(field)
         field.autoresizingMask = [.width]
         header.autoresizingMask = [.width]
         header.field = field
+        header.clearButton.target = self
+        header.clearButton.action = #selector(clearSearch(_:))
         searchItem.view = header
         searchItem.identifier = .init("loaf.menuSearch")
         emptyItem.isEnabled = false
@@ -182,16 +166,27 @@ import ObjectiveC.runtime
         }
     }
     @objc private func focusSearch(_ sender: Any?) { field.window?.makeFirstResponder(field) }
+    @objc private func clearSearch(_ sender: Any?) {
+        field.stringValue = ""
+        filter("")
+        focusSearch(sender)
+        clearEditorBackground()
+    }
     func insertSearch() {
         guard let menu else { return }
-        let oldHeight = menu.size.height
         menu.insertItem(searchItem, at: 0)
         menu.addItem(emptyItem)
-        insertionHeight = max(0, menu.size.height - oldHeight)
     }
+    func controlTextDidBeginEditing(_ obj: Notification) { clearEditorBackground() }
     func controlTextDidChange(_ obj: Notification) { filter(field.stringValue) }
+    private func clearEditorBackground() {
+        // Menu tracking gives the field an opaque shared editor by default.
+        field.currentEditor()?.drawsBackground = false
+        field.currentEditor()?.backgroundColor = .clear
+    }
     func filter(_ query: String) {
         guard let menu else { return }
+        header.clearButton.isHidden = query.isEmpty
         resetKeyboardItem()
         let terms = query.split(whereSeparator: \.isWhitespace).map(String.init)
         emptyItem.isHidden = filter(menu, terms: terms, path: "", inherited: false) > 0
@@ -290,7 +285,10 @@ import ObjectiveC.runtime
 
 @MainActor private final class MenuSearchHeader: NSView {
     let pill = NSView(frame: .zero)
+    let clearButton = NSButton(title: "", target: nil, action: nil)
+    private let searchIcon = NSImageView(frame: .zero)
     weak var field: NSSearchField?
+    private var focusTimer: Timer?
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
@@ -299,14 +297,56 @@ import ObjectiveC.runtime
         pill.layer?.cornerCurve = .continuous
         pill.layer?.masksToBounds = true
         addSubview(pill)
+        searchIcon.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
+        searchIcon.contentTintColor = .secondaryLabelColor
+        searchIcon.setAccessibilityElement(false)
+        pill.addSubview(searchIcon)
+        clearButton.image = NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: nil)
+        clearButton.isBordered = false
+        clearButton.contentTintColor = .secondaryLabelColor
+        clearButton.focusRingType = .none
+        clearButton.isHidden = true
+        clearButton.setAccessibilityLabel("clear search")
+        pill.addSubview(clearButton)
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(refreshMaterial),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
     }
     required init?(coder: NSCoder) { nil }
     override var wantsUpdateLayer: Bool { true }
     override func layout() {
         super.layout()
-        pill.frame = bounds.insetBy(dx: 5, dy: 6)
-        field?.frame = pill.bounds.insetBy(dx: 8, dy: 1)
+        pill.frame = bounds.insetBy(dx: 5, dy: 3)
+        searchIcon.frame = NSRect(x: 10, y: 7, width: 14, height: 14)
+        field?.frame = NSRect(x: 30, y: 1, width: max(0, pill.bounds.width - 56), height: 26)
+        clearButton.frame = NSRect(x: pill.bounds.width - 24, y: 4, width: 20, height: 20)
     }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        focusTimer?.invalidate()
+        focusTimer = nil
+        guard window != nil else { return }
+        // The view is attached before AppKit finishes setting up menu tracking.
+        // Focus on its next tracking turn without making the menu window key.
+        let timer = Timer(timeInterval: 0, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let field = self.field, let window = self.window else { return }
+                window.makeFirstResponder(field)
+                // Menu tracking configures the editor again after the cell does.
+                field.currentEditor()?.drawsBackground = false
+                field.currentEditor()?.backgroundColor = .clear
+                self.focusTimer = nil
+            }
+        }
+        focusTimer = timer
+        RunLoop.main.add(timer, forMode: .eventTracking)
+        RunLoop.main.add(timer, forMode: .common)
+    }
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        refreshMaterial()
+    }
+    @objc private func refreshMaterial() { needsDisplay = true }
     override func updateLayer() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
@@ -321,41 +361,39 @@ extension NSMenu {
     @objc fileprivate func loaf_context(
         _ menu: NSMenu, event: NSEvent?, view: NSView?, font: NSFont?, asynchronous: Bool, completion: AnyObject?
     ) {
+        SearchableContextMenus.prepare(menu, for: event)
         loaf_context(
-            menu, event: SearchableContextMenus.adjustedEvent(event, menu: menu), view: view, font: font,
+            menu, event: event, view: view, font: font,
             asynchronous: asynchronous, completion: completion)
     }
     @objc fileprivate func loaf_context(
         _ menu: NSMenu, event: NSEvent?, view: NSView?, font: NSFont?, completion: AnyObject?
     ) {
+        SearchableContextMenus.prepare(menu, for: event)
         loaf_context(
-            menu, event: SearchableContextMenus.adjustedEvent(event, menu: menu), view: view, font: font,
+            menu, event: event, view: view, font: font,
             completion: completion)
     }
     @objc fileprivate func loaf_context(_ menu: NSMenu, event: NSEvent?, view: NSView?, font: NSFont?) {
-        loaf_context(menu, event: SearchableContextMenus.adjustedEvent(event, menu: menu), view: view, font: font)
+        SearchableContextMenus.prepare(menu, for: event)
+        loaf_context(menu, event: event, view: view, font: font)
     }
     @objc fileprivate func loaf_popUp(positioning item: NSMenuItem?, at point: NSPoint, in view: NSView?) -> Bool {
-        guard item == nil, SearchableContextMenus.isContextEvent, let controller = SearchableContextMenus.prepare(self),
-            let action = controller.firstAction
+        guard item == nil, SearchableContextMenus.isContextEvent, SearchableContextMenus.prepare(self) != nil
         else {
             return loaf_popUp(positioning: item, at: point, in: view)
         }
         defer { SearchableContextMenus.finish(self) }
-        var aligned = point
-        aligned.y += view?.isFlipped == true ? -10 : 10
-        return loaf_popUp(positioning: action, at: aligned, in: view)
+        return loaf_popUp(positioning: item, at: point, in: view)
     }
     @objc fileprivate class func loaf_popUpContextMenu(_ menu: NSMenu, with event: NSEvent, for view: NSView) {
-        if !SearchableContextMenus.show(menu, event: event, view: view) {
-            loaf_popUpContextMenu(menu, with: event, for: view)
-        }
+        SearchableContextMenus.prepare(menu, for: event)
+        loaf_popUpContextMenu(menu, with: event, for: view)
     }
     @objc fileprivate class func loaf_popUpContextMenu(
         _ menu: NSMenu, with event: NSEvent, for view: NSView, withFont font: NSFont?
     ) {
-        if !SearchableContextMenus.show(menu, event: event, view: view, font: font) {
-            loaf_popUpContextMenu(menu, with: event, for: view, withFont: font)
-        }
+        SearchableContextMenus.prepare(menu, for: event)
+        loaf_popUpContextMenu(menu, with: event, for: view, withFont: font)
     }
 }

@@ -182,7 +182,7 @@ enum BrowserAddress {
 
 nonisolated struct SavedTab: Codable, Identifiable, Equatable, Sendable {
     var id = UUID()
-    var title = "new tab"
+    var title = "start page"
     var address: String?
     var pinned = false
     var page: BrowserPage = .web
@@ -211,7 +211,7 @@ nonisolated enum BrowserPage: String, Codable, CaseIterable, Sendable {
         BrowserBrand.scheme + "://" + (self == .web ? "new-tab" : self == .favorites ? "bookmarks" : rawValue)
     }
     var title: String {
-        self == .web ? "new tab" : self == .ask ? "ask loaf" : self == .favorites ? "bookmarks" : rawValue
+        self == .web ? "start page" : self == .ask ? "ask loaf" : self == .favorites ? "bookmarks" : rawValue
     }
     var detail: String {
         switch self {
@@ -338,6 +338,7 @@ nonisolated struct Profile: Codable, Identifiable, Sendable {
 }
 
 nonisolated struct BrowserPreferences: Codable, Sendable {
+    var systemPasswordPicker: Bool? = nil
     var googleSuggestions = false
     var savePasswords = true
     var haptics: Bool?

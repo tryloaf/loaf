@@ -353,9 +353,9 @@ extension NSMenuItem {
 
         let view = appendMenu("View", to: main)
         add("Game Mode", .gameMode, key: "g", flags: [.command, .option], to: view)
-            .image = Golzheim.image(LoafIcon.gameMode.rawValue, size: 16)
+            .image = InterfaceIcons.image(.gameMode, size: 16)
         add("Power Saver", .powerSaver, to: view)
-            .image = Golzheim.image(LoafIcon.powerSaver.rawValue, size: 16)
+            .image = InterfaceIcons.image(.powerSaver, size: 16)
         view.addItem(.separator())
         add("Toggle Sidebar", .sidebar, key: "s", to: view)
         add("Toggle Extensions", .extensions, key: "e", flags: [.command, .option], to: view)
@@ -510,6 +510,12 @@ extension NSMenuItem {
         guard let menu = menu ?? mainMenu else { return }
         for item in menu.items {
             if item.target === self {
+                if item.representedObject as? String == Command.gameMode.rawValue {
+                    item.image = InterfaceIcons.image(.gameMode, size: 16)
+                }
+                if item.representedObject as? String == Command.powerSaver.rawValue {
+                    item.image = InterfaceIcons.image(.powerSaver, size: 16)
+                }
                 if item.representedObject as? String == Command.sideChat.rawValue {
                     item.isHidden = coordinator.application.preferences.aiFeaturesEnabled == false
                     item.keyEquivalent = item.isHidden ? "" : "l"

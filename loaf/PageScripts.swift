@@ -492,7 +492,7 @@ enum PageScripts {
             }
             return !!(value.user || value.password);
           };
-          return {all, discover, prune, shadowRoots, active, visible, safe, username, loginFields, usernameFields, fields, focused, bind, bound, anchor, query, attempt, usernameStep, fill, scopeFor, buttonText, loginAction};
+          return {all, discover, prune, shadowRoots, active, visible, safe, username, loginFields, usernameFields, fields, focused, bind, bound, anchor, query, attempt, usernameStep, fill, scopeFor, buttonText, loginAction, discard:key => targets.delete(key)};
         })());
         const editableLoginField = loafForms.visible;
         const safeLoginScope = loafForms.safe;
@@ -564,7 +564,7 @@ enum PageScripts {
                 const anchor = loafForms.anchor(targetID); if (!anchor) return;
                 if (tracking) deactivate(tracking);
                 offeredField = field; offeredScope = fields.scope; offeredStage = stage;
-                post({action:'offer-fill',passwordOnly:!fields.user,stage,userInitiated,targetID,anchor,query:loafForms.query(targetID)});
+                post({action:'offer-fill',passwordOnly:!fields.user,stage,userInitiated,targetID,anchor,fieldKind:field.type === 'password' ? 'password' : 'username',query:loafForms.query(targetID)});
               };
               const schedule = () => {
                 schedulePosition(true);

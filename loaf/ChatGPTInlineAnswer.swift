@@ -7,6 +7,7 @@ private extension NSAttributedString.Key {
 }
 
 struct ChatGPTInlineAnswer: NSViewRepresentable {
+    @AppStorage(InterfaceIcons.preferenceKey) private var iconStyle = "loaf"
     let block: ChatGPTAnswerContent.Block
     var icons: [String: NSImage] = [:]
     var streaming = false
@@ -42,7 +43,7 @@ struct ChatGPTInlineAnswer: NSViewRepresentable {
     func updateNSView(_ view: CitationTextView, context: Context) {
         context.coordinator.open = { url in openURL(url) }
         let signature =
-            block.raw + "|\(block.style)|\(scheme)|\(compact)|\(block.streaming)|"
+            block.raw + "|\(block.style)|\(scheme)|\(compact)|\(block.streaming)|\(iconStyle)|"
             + block.citations.map(\.id).joined(separator: "|")
             + icons.keys.sorted().joined(separator: "|")
         let manager = view.layoutManager as? StreamingAnswerLayoutManager
@@ -149,7 +150,7 @@ struct ChatGPTInlineAnswer: NSViewRepresentable {
                 favicon.draw(in: NSRect(x: 6, y: 4.5, width: 13, height: 13))
             } else {
                 let color = NSColor(white: dark ? 0.62 : 0.48, alpha: 1)
-                if let globe = Golzheim.image(LoafIcon.globe.rawValue, size: 12)
+                if let globe = InterfaceIcons.image(.globe, size: 12)
                     ?? NSImage(systemSymbolName: "globe", accessibilityDescription: nil)
                 {
                     let tinted = NSImage(size: globe.size, flipped: false) { rect in

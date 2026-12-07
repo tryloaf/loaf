@@ -36,6 +36,17 @@ struct PasswordSettingsView: View {
                             store.persistSoon()
                         })
                 ).id("autofill")
+                Toggle("iCloud Passwords picker (experimental)", isOn: Binding(
+                    get: { store.preferences.systemPasswordPicker == true },
+                    set: {
+                        store.preferences.systemPasswordPicker = $0
+                        store.cancelPasswordFill()
+                        store.applyPasswordPreference()
+                        store.persistSoon()
+                    }
+                )).id("system-password-picker")
+                Text("adds an iCloud Passwords action below login fields. choose a password in the macOS picker to fill the focused field.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Text(
                     "fills require macOS authentication and stay on the exact HTTPS site. loaf never submits a form. changes apply to newly loaded pages."
                 ).font(.caption).foregroundStyle(.secondary)

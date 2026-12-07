@@ -184,9 +184,11 @@ import WebKit
 
         guard passwordAuthentication == nil else { return }
         selectedTab?.approvedPasswordFill = nil
-        cancelPasswordFill()
+        // The system picker may move authentication into another process.
+        cancelPasswordFill(cancelSystemPicker: false)
     }
-    func cancelPasswordFill() {
+    func cancelPasswordFill(cancelSystemPicker: Bool = true) {
+        if cancelSystemPicker { selectedTab?.systemPasswordPicker?.cancel() }
         passwordFillGeneration = UUID()
         passwordAuthentication?.invalidate()
         passwordAuthentication = nil
@@ -472,7 +474,7 @@ import WebKit
             destination = url ?? (configuration == nil ? custom : nil)
         }
         let saved = SavedTab(
-            title: internalPage?.title ?? "new tab", address: destination?.absoluteString, page: internalPage ?? .web)
+            title: internalPage?.title ?? "start page", address: destination?.absoluteString, page: internalPage ?? .web)
         let tab = attach(saved, profileID: id, configuration: configuration)
         updateProfile(id) {
             if preferences.newTabsAtTop != false { $0.tabs.insert(saved, at: 0) } else { $0.tabs.append(saved) }

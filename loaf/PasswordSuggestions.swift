@@ -86,6 +86,7 @@ struct PasswordSuggestionOverlay: NSViewRepresentable {
         private var card: NSHostingView<PasswordSuggestionCard>?
         private var observation: AnyCancellable?
         private var windowObservation: AnyCancellable?
+        private var systemKeyMonitor: Any?
         private var removal: DispatchWorkItem?
         private var showing = false
         private var keyboardTarget: String?
@@ -119,7 +120,26 @@ struct PasswordSuggestionOverlay: NSViewRepresentable {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             windowObservation?.cancel()
+            if let systemKeyMonitor { NSEvent.removeMonitor(systemKeyMonitor) }
+            systemKeyMonitor = nil
             if let window {
+                systemKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                    var handled = false
+                    MainActor.assumeIsolated {
+                        guard let self, self.showing, [36, 76].contains(event.keyCode), !event.isARepeat,
+                            event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+                            event.window === self.window, let tab = self.tab, self.store != nil,
+                            (tab.existingWebView as? NSTextInputClient)?.hasMarkedText() != true,
+                            self.window?.firstResponder === tab.existingWebView,
+                            let offer = self.offer, offer.systemField != nil,
+                            tab.passwordSuggestions.selection == PasswordSuggestionState.filtered(
+                                offer.usernames, query: tab.passwordSuggestions.query).count
+                        else { return }
+                        SystemPasswordPicker.present(tab: tab, offer: offer)
+                        handled = true
+                    }
+                    return handled ? nil : event
+                }
                 windowObservation = Publishers.MergeMany(
                     [
                         NSWindow.didMoveNotification, NSWindow.didResizeNotification,
@@ -139,6 +159,8 @@ struct PasswordSuggestionOverlay: NSViewRepresentable {
             ) { _ in }
         }
         func stop() {
+            if let systemKeyMonitor { NSEvent.removeMonitor(systemKeyMonitor) }
+            systemKeyMonitor = nil
             if let target = offer?.targetID { tracking("deactivate", target) }
             offer = nil
             observation?.cancel()
@@ -220,7 +242,8 @@ struct PasswordSuggestionOverlay: NSViewRepresentable {
                 CGRect(
                     x: visible.minX, y: max(visible.minY, webTop), width: visible.width,
                     height: max(0, visible.maxY - max(visible.minY, webTop))))
-            guard let placement = PasswordSuggestionPlacement.layout(field: field, visible: visible, count: users.count)
+            guard let placement = PasswordSuggestionPlacement.layout(
+                field: field, visible: visible, count: users.count + (offer.systemField == nil ? 0 : 1))
             else {
                 hide()
                 return
@@ -287,6 +310,7 @@ struct PasswordSuggestionCard: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered: String?
+    @State private var systemHovered = false
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
@@ -334,6 +358,26 @@ struct PasswordSuggestionCard: View {
                                 .pointerHover { hovered = $0 ? username : nil }
                                 .accessibilityLabel("fill login for " + username)
                                 .accessibilityAddTraits(selection == index ? .isSelected : [])
+                        }
+                        if offer.systemField != nil {
+                            Button {
+                                guard let tab = store.selectedTab else { return }
+                                SystemPasswordPicker.present(tab: tab, offer: offer)
+                            } label: {
+                                HStack(spacing: 9) {
+                                    GolzheimIcon(icon: .key, size: 16, weight: 220)
+                                        .frame(width: 28, height: 28)
+                                    Text("iCloud Passwords").font(.system(size: 12, weight: .medium))
+                                    Spacer(minLength: 4)
+                                    Text("↩").font(.system(size: 15)).foregroundStyle(.secondary)
+                                }.padding(.horizontal, 8).frame(height: 42)
+                                    .background(Color.primary.opacity(selection == usernames.count || systemHovered ? 0.075 : 0),
+                                        in: RoundedRectangle(cornerRadius: 8))
+                                    .contentShape(RoundedRectangle(cornerRadius: 8))
+                            }.buttonStyle(.plain).focusable(false).id(usernames.count)
+                                .pointerHover { systemHovered = $0 }
+                                .accessibilityLabel("choose from iCloud Passwords")
+                                .accessibilityAddTraits(selection == usernames.count ? .isSelected : [])
                         }
                     }.padding(.horizontal, 4)
                 }.scrollIndicators(.hidden)

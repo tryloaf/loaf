@@ -78,6 +78,10 @@ enum SettingsSearch {
             keywords: "automation scripting"),
         .init(
             id: "haptics", section: "general", title: "trackpad haptics", keywords: "feedback vibration touch tactile"),
+        .init(id: "icon-style", section: "appearance", title: "icons",
+              keywords: "loaf system SF Symbols SFSymbols Golzheim icon style symbols"),
+        .init(id: "system-password-picker", section: "passwords", title: "iCloud Passwords picker (experimental)",
+              keywords: "apple system native autofill passwords keychain"),
         .init(id: "appearance", section: "appearance", title: "appearance", keywords: "light dark system theme"),
         .init(
             id: "sidebar-only-chrome", section: "appearance", title: "sidebar-only titlebar",

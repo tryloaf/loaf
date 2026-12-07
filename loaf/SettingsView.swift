@@ -32,6 +32,7 @@ struct SettingsView: View {
     @State private var expandedWebsites: Set<String> = []
     @State private var expandedExtensions: Set<UUID> = []
     @State private var appearanceDemo: AppearancePreviewOption?
+    @AppStorage(InterfaceIcons.preferenceKey) private var iconStyle = "loaf"
     @AppStorage("loaf.appearance") private var appearance = "system"
     @ObservedObject private var systemAppearance = LoafAppearance.shared
     private var sidebarInk: Color { systemAppearance.colorScheme(for: appearance) == .dark ? .white : .black }
@@ -621,6 +622,10 @@ struct SettingsView: View {
                 .id("profile-color")
             }
             Section("window · all profiles") {
+                Picker("icons", selection: $iconStyle) {
+                    Text("loaf icons").tag("loaf")
+                    Text("system icons").tag("system")
+                }.pickerStyle(.segmented).id("icon-style")
                 Picker("theme", selection: $appearance) {
                     Text("system").tag("system")
                     Text("light").tag("light")

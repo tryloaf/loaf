@@ -28,12 +28,8 @@ struct SidebarRowChrome: ViewModifier {
                         ? Color(nsColor: .textBackgroundColor)
                         : Color.primary.opacity(hovered ? 0.06 : pinned ? 0.025 : 0)
                 )
-                .shadow(color: .black.opacity(selected ? 0.10 : 0), radius: 3, y: 2)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: selected)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
-        }.overlay {
-            RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(selected ? 0.08 : 0))
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: selected)
         }
     }
 }

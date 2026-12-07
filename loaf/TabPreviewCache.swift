@@ -59,7 +59,7 @@ struct TabSwitcherMetrics {
     static func cardWidth(available: CGFloat) -> CGFloat { min(140, max(100, available - 24)) }
     static func columns(available: CGFloat) -> Int { max(1, min(4, Int((available - 24 + 8) / (100 + 8)))) }
     static func baseURL(_ url: URL?) -> String {
-        guard let url else { return "new tab" }
+        guard let url else { return "start page" }
         if let host = url.host { return host + (url.port.map { ":\($0)" } ?? "") }
         return BrowserAddress.display(url)
     }

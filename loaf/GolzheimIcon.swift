@@ -412,24 +412,58 @@ extension BrowserPage {
 
 }
 
+// Share one renderer between SwiftUI controls and native menu/toolbar images.
+// Keep the canvas fixed so switching families never changes a control's layout.
+@MainActor enum InterfaceIcons {
+    static let preferenceKey = "loaf.iconStyle"
+    static var usesSystem: Bool { UserDefaults.standard.string(forKey: preferenceKey) == "system" }
+    private static var systemCache: [String: NSImage] = [:]
+
+    static func image(_ icon: LoafIcon, size: CGFloat, weight: CGFloat? = nil, filled: Bool = false,
+                      system: Bool? = nil) -> NSImage? {
+        if system ?? usesSystem {
+            let key = "\(icon.rawValue)-\(size)-\(weight ?? 220)"
+            if let image = systemCache[key] { return image }
+            let configuration = NSImage.SymbolConfiguration(pointSize: max(1, size - 2),
+                weight: (weight ?? 220) < 200 ? .light : .regular)
+            guard let source = NSImage(systemSymbolName: icon.fallback, accessibilityDescription: nil)?
+                .withSymbolConfiguration(configuration) else { return nil }
+            let image = NSImage(size: NSSize(width: size + 2, height: size + 2), flipped: false) { rect in
+                let scale = min(1, size / max(source.size.width, source.size.height))
+                let width = source.size.width * scale
+                let height = source.size.height * scale
+                source.draw(in: NSRect(x: rect.midX - width / 2, y: rect.midY - height / 2,
+                                       width: width, height: height))
+                return true
+            }
+            image.isTemplate = true
+            if systemCache.count >= 1024 { systemCache.removeAll(keepingCapacity: true) }
+            systemCache[key] = image
+            return image
+        }
+        return Golzheim.image(icon.rawValue, size: size, weight: weight, filled: filled,
+            fitInk: [.plus, .tray, .disclosureDown, .disclosureUp, .back, .forward, .up, .reload].contains(icon)
+                || (icon == .external && size <= 12))
+    }
+}
+
 struct GolzheimIcon: View {
     var icon: LoafIcon
     var size: CGFloat = 16
     var weight: CGFloat? = nil
     var filled = false
+    @AppStorage(InterfaceIcons.preferenceKey) private var iconStyle = "loaf"
     var body: some View {
         Group {
-            if let image = Golzheim.image(
-                icon.rawValue, size: size, weight: weight, filled: filled,
-                fitInk: [.plus, .tray, .disclosureDown, .disclosureUp, .back, .forward, .up, .reload].contains(icon)
-                    || (icon == .external && size <= 12))
+            if let image = InterfaceIcons.image(icon, size: size, weight: weight, filled: filled,
+                                                system: iconStyle == "system")
             {
                 Image(nsImage: image).renderingMode(.template).resizable().scaledToFit()
             } else {
                 Image(systemName: icon.fallback).font(.system(size: size - 2, weight: weight == nil ? .thin : .light))
             }
         }.frame(width: size + 2, height: size + 2)
-            .rotationEffect(.degrees([.disclosureDown, .disclosureUp].contains(icon) ? 90 : 0)).accessibilityHidden(
+            .rotationEffect(.degrees([.disclosureDown, .disclosureUp].contains(icon) && iconStyle != "system" ? 90 : 0)).accessibilityHidden(
                 true)
     }
 }
@@ -482,6 +516,7 @@ struct IconButton: View {
 }
 
 struct ChromeMoreIcon: View {
+    @AppStorage(InterfaceIcons.preferenceKey) private var iconStyle = "loaf"
     var color: Color = .primary
     private var dots: NSImage {
         let ink = NSColor(color)
@@ -494,16 +529,21 @@ struct ChromeMoreIcon: View {
         return image
     }
     var body: some View {
-        Image(nsImage: dots).renderingMode(.original).accessibilityHidden(true)
+        if iconStyle == "system" {
+            GolzheimIcon(icon: .more, size: 16, weight: 220).foregroundStyle(color)
+        } else {
+            Image(nsImage: dots).renderingMode(.original).accessibilityHidden(true)
+        }
     }
 }
 
 struct ChromeMenuIcon: View {
+    @AppStorage(InterfaceIcons.preferenceKey) private var iconStyle = "loaf"
     let icon: LoafIcon
     var size: CGFloat = 20
     let color: Color
     private var image: NSImage? {
-        guard let source = Golzheim.image(icon.rawValue, size: size) else { return nil }
+        guard let source = InterfaceIcons.image(icon, size: size, system: iconStyle == "system") else { return nil }
         let ink = NSColor(color)
         let result = NSImage(size: source.size, flipped: false) { rect in
             source.draw(in: rect)

@@ -37,6 +37,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     let windowID: UUID
     weak var store: BrowserStore?
     let passwordSuggestions = PasswordSuggestionState()
+    var systemPasswordPicker: SystemPasswordPicker?
     private(set) var existingWebView: WKWebView?
     weak var webViewHost: WebViewHost.HostView?
 
@@ -271,7 +272,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         self.profileID = profileID
         self.store = store
         windowID = store.id
-        title = saved.title == "New Tab" && saved.address == nil && saved.page == .web ? "new tab" : saved.title
+        title = saved.address == nil && saved.page == .web && ["New Tab", "new tab"].contains(saved.title)
+            ? "start page" : saved.title
         url = saved.address.flatMap(URL.init(string:))
         page = saved.page
         pinned = saved.pinned
@@ -447,7 +449,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         if readerDocument != nil { exitReader() }
         page = .web
         self.url = url
-        title = url.host ?? "new tab"
+        title = url.host ?? "start page"
         navigationError = nil
         readerArticle = nil
         readerDocument = nil
@@ -592,6 +594,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         openerReturnItem = nil
         openerBoundaryItem = nil
         sideChatVisible = false
+        systemPasswordPicker?.cancel()
         existingSideChat?.endSession()
         existingSideChat = nil
         existingChatGPTSearch?.clear()
@@ -1306,13 +1309,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
                         tab: self, username: remembered, origin: origin, navigationID: navigationID, targetID: targetID)
                     return
                 }
-                if !users.isEmpty {
+                let systemField = store.preferences.systemPasswordPicker == true && SystemPasswordPicker.available
+                    ? body["fieldKind"] as? String : nil
+                if !users.isEmpty || ["username", "password"].contains(systemField ?? "") {
                     passwordSuggestions.anchor = anchor
                     passwordSuggestions.query = body["query"] as? String ?? ""
                     passwordSuggestions.selection = -1
                     store.passwordFillOffer = PasswordFillOffer(
                         tabID: id, navigationID: navigationID, origin: origin, usernames: users, targetID: targetID,
-                        anchor: anchor)
+                        anchor: anchor, systemField: systemField)
                 }
             } else if let action = body["action"] as? String,
                 ["position-fill", "dismiss-fill", "key-fill"].contains(action),
@@ -1331,18 +1336,21 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
                     }
                 } else if let key = body["key"] as? String {
                     let users = PasswordSuggestionState.filtered(offer.usernames, query: passwordSuggestions.query)
+                    let count = users.count + (offer.systemField == nil ? 0 : 1)
                     switch key {
                     case "Escape": store.passwordFillOffer = nil
                     case "ArrowDown":
                         passwordSuggestions.selection =
-                            users.isEmpty ? -1 : (passwordSuggestions.selection + 1) % users.count
+                            count == 0 ? -1 : (passwordSuggestions.selection + 1) % count
                     case "ArrowUp":
                         passwordSuggestions.selection =
-                            users.isEmpty
+                            count == 0
                             ? -1
-                            : (passwordSuggestions.selection > 0 ? passwordSuggestions.selection - 1 : users.count - 1)
+                            : (passwordSuggestions.selection > 0 ? passwordSuggestions.selection - 1 : count - 1)
                     case "Enter":
-                        if users.indices.contains(passwordSuggestions.selection) {
+                        if offer.systemField != nil, passwordSuggestions.selection == users.count {
+                            SystemPasswordPicker.present(tab: self, offer: offer)
+                        } else if users.indices.contains(passwordSuggestions.selection) {
                             PasswordVault.fill(
                                 tab: self, username: users[passwordSuggestions.selection], origin: origin,
                                 navigationID: navigationID, targetID: offer.targetID)

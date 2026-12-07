@@ -146,6 +146,7 @@ private struct AddressNoticeMotion: ViewModifier {
 }
 
 struct BrowserNotificationToast: NSViewRepresentable {
+    @AppStorage(InterfaceIcons.preferenceKey) private var iconStyle = "loaf"
     @ObservedObject var feedback: BrowserFeedback
     var enabled = true
     var sidebarVisible = false
@@ -157,6 +158,7 @@ struct BrowserNotificationToast: NSViewRepresentable {
     @Environment(\.self) private var environment
     func makeNSView(context: Context) -> Container { Container() }
     func updateNSView(_ view: Container, context: Context) {
+        _ = iconStyle
         view.configure(
             notice: enabled
                 && feedback.notice?.floats(sidebarVisible: sidebarVisible, topBarVisible: topBarVisible) == true
@@ -341,6 +343,7 @@ final class BrowserNotificationCardView: NSView {
     private var action: (() -> Void)?
     private var displayedText: String?
     private var displayedIcon: LoafIcon?
+    private var displayedSystemIcons: Bool?
     private var measuredSize = NSSize.zero
     private var textWidth: CGFloat = 0
     private var textHeight: CGFloat = 0
@@ -380,7 +383,7 @@ final class BrowserNotificationCardView: NSView {
         dismissButton.isBordered = false
         dismissButton.imagePosition = .imageOnly
         dismissButton.image =
-            Golzheim.image(LoafIcon.close.rawValue, size: 9)
+            InterfaceIcons.image(.close, size: 9)
             ?? NSImage(systemSymbolName: "xmark", accessibilityDescription: nil)
         dismissButton.contentTintColor = .secondaryLabelColor
         dismissButton.focusRingType = .none
@@ -415,10 +418,12 @@ final class BrowserNotificationCardView: NSView {
         actionButton.contentTintColor = .labelColor
         let appearanceName: NSAppearance.Name = dark ? .darkAqua : .aqua
         if appearance?.name != appearanceName { appearance = NSAppearance(named: appearanceName) }
-        if displayedIcon != notice.icon {
+        if displayedIcon != notice.icon || displayedSystemIcons != InterfaceIcons.usesSystem {
             displayedIcon = notice.icon
+            displayedSystemIcons = InterfaceIcons.usesSystem
+            dismissButton.image = InterfaceIcons.image(.close, size: 9)
             icon.image =
-                Golzheim.image(notice.icon.rawValue, size: 13)
+                InterfaceIcons.image(notice.icon, size: 13)
                 ?? NSImage(systemSymbolName: notice.icon.fallback, accessibilityDescription: nil)
         }
         if measure {

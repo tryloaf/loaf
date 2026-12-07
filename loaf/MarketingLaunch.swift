@@ -60,7 +60,7 @@ import WebKit
         func pin(_ title: String, _ address: String) -> SavedTab {
             SavedTab(title: title, address: address, pinned: true, pinnedTitle: title, pinnedAddress: address)
         }
-        let start = SavedTab(title: "new tab", customTitle: "new tab")
+        let start = SavedTab(title: "start page", customTitle: "start page")
         let tabs = [
             start,
             tab("owen van vooren — portfolio", "https://owen.uno/"),
